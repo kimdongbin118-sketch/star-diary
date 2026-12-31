@@ -10,7 +10,15 @@ const today=()=>new Date().toLocaleDateString('sv-SE');
 const rand=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)];
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let save={version:1,stardust:0,hearts:{},met:{},talked:{},items:[],paint:'peach',owned:['peach'],wishes:0,lastLetter:'',letters:0};
-try{const raw=localStorage.getItem(FKEY);if(raw){const v=JSON.parse(raw);if(v&&v.version===1)save={...save,...v};}}catch(e){/* keep defaults */}
+// Saved data is untrusted: copy only known fields with checked types/ranges.
+function cleanSave(v){const o={version:1,stardust:0,hearts:{},met:{},talked:{},items:[],paint:'peach',owned:['peach'],wishes:0,lastLetter:'',letters:0};if(!v||typeof v!=='object'||v.version!==1)return o;const int=(x,max)=>Number.isFinite(x)?Math.max(0,Math.min(max,Math.floor(x))):0,ID=/^[a-z][a-z0-9-]{0,31}$/,DATE=/^\d{4}-\d{2}-\d{2}$/;
+ o.stardust=int(v.stardust,1e7);o.wishes=int(v.wishes,1e7);o.letters=int(v.letters,1e7);
+ for(const k of ['hearts','met','talked'])if(v[k]&&typeof v[k]==='object'&&!Array.isArray(v[k]))for(const [id,val] of Object.entries(v[k]).slice(0,64)){if(!ID.test(id))continue;if(k==='hearts')o.hearts[id]=int(val,10);else if(typeof val==='string'&&DATE.test(val))o[k][id]=val;}
+ const ids=x=>Array.isArray(x)?[...new Set(x.filter(y=>typeof y==='string'&&ID.test(y)))]:[];const seen=new Set();
+ // gifts are stored as {id,at,from}; very old saves may hold plain id strings
+ o.items=(Array.isArray(v.items)?v.items:[]).map(y=>typeof y==='string'?{id:y,at:0,from:''}:y).filter(y=>y&&typeof y==='object'&&typeof y.id==='string'&&ID.test(y.id)&&!seen.has(y.id)&&seen.add(y.id)).slice(0,200).map(y=>({id:y.id,at:int(y.at,8.64e15),from:typeof y.from==='string'&&ID.test(y.from)?y.from:''}));o.owned=[...new Set(['peach',...ids(v.owned)])].slice(0,20);
+ o.paint=typeof v.paint==='string'&&o.owned.includes(v.paint)?v.paint:'peach';o.lastLetter=typeof v.lastLetter==='string'&&DATE.test(v.lastLetter)?v.lastLetter:'';return o;}
+try{const raw=localStorage.getItem(FKEY);if(raw)save=cleanSave(JSON.parse(raw));}catch(e){/* keep defaults */}
 function persist(){try{localStorage.setItem(FKEY,JSON.stringify(save));}catch(e){}updateDust();}
 
 /* ---------- tiny modelling helpers ---------- */

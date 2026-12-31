@@ -1,0 +1,12 @@
+# Only allow-listed game files are copied here by tools/make_deploy.py
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+.env*
+*.pem
+*.key
+HANDOFF*
+backups/
+tests/
+tools/

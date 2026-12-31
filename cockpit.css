@@ -234,3 +234,11 @@ dialog,dialog *,textarea,input,.panel{-webkit-user-select:text;user-select:text;
  .explorer{bottom:calc(8px + env(safe-area-inset-bottom))}
  dialog{width:100vw;max-width:100vw;height:calc(100dvh - env(safe-area-inset-top));max-height:none;margin:env(safe-area-inset-top) 0 0;border-radius:24px 24px 0 0}
 }
+/* ===== Copyright / info ===== */
+.copyright-foot{position:fixed;left:50%;bottom:6px;transform:translateX(-50%);z-index:3;font-size:11px;color:#fffaf0b3;white-space:nowrap;pointer-events:auto;text-shadow:0 1px 2px #0008}
+.copyright-foot button{all:unset;cursor:pointer;text-decoration:underline;color:#fffaf0}
+body.exploring .copyright-foot{display:none}
+@media(max-width:640px){.copyright-foot{display:none}}
+.copyright-main{font-size:18px;margin:6px 0 10px}
+.license-list{padding-left:18px;line-height:1.7;font-size:14px}.license-list a,#info a{color:#6a55c9}
+.save-row #importBtn{margin-left:6px}

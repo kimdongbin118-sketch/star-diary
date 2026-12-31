@@ -17,8 +17,25 @@ const destinations=[
  {id:'vega',name:'베가',place:'베가 · 항성 관측 지점',hours:28*24+6,color:'#9ebbb1',description:'조금 더 먼 곳으로. 다음 장은 천천히 써도 좋아요.'}
 ];
 const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let state={version:1,current:null,history:[]},storageBroken=false;
-try{const raw=localStorage.getItem(KEY);if(raw){const parsed=JSON.parse(raw);if(parsed.version!==1||!Array.isArray(parsed.history))throw Error('format');state=parsed;}}catch(e){storageBroken=true;}
+// ---- Saved data is untrusted: validate every field, rebuild anything broken, never crash ----
+const FRIENDS_KEY=KEY.includes('qa')?'star-diary-friends-v1-qa':'star-diary-friends-v1';
+const SAVE_VERSION=1,MAX_TIME=8e15,ROUTE_KINDS=['kepler','stellar','geometric','cislunar','local'];
+const okTime=x=>Number.isFinite(x)&&Math.abs(x)<MAX_TIME,okVec=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);
+const isoDay=t=>okTime(t)?new Date(t).toISOString().slice(0,10):'-';
+const okCoord=p=>okVec(p)&&p.every(x=>Math.abs(x)<1e9);
+function validRoute(r,v){return !!r&&typeof r==='object'&&r.version===1&&r.origin===v.origin&&r.target===v.destination.id&&ROUTE_KINDS.includes(r.kind)&&okTime(r.epoch)&&Number.isFinite(r.days)&&r.days>=0&&r.days<=1e5&&okTime(r.epoch+r.days*DAY)&&Number.isFinite(r.length)&&r.length>=0&&r.length<1e10&&Array.isArray(r.points)&&r.points.length===257&&r.points.every(okCoord)&&Array.isArray(r.cumulative)&&r.cumulative.length===257&&r.cumulative[0]===0&&r.cumulative.every((x,i,c)=>Number.isFinite(x)&&(i===0||x>=c[i-1]));}
+function sanitizeVoyage(v){if(!v||typeof v!=='object')return null;const d=destinations.find(x=>x.id===v.destination?.id);if(!d||!okTime(v.startedAt)||!okTime(v.arrivesAt)||v.arrivesAt<v.startedAt)return null;const str=(x,max)=>typeof x==='string'?x.slice(0,max):'';
+ const out={id:okTime(v.id)?v.id:v.startedAt,origin:typeof v.origin==='string'&&Object.hasOwn(Astro.names,v.origin)?v.origin:undefined,destination:{...d},startedAt:v.startedAt,arrivesAt:v.arrivesAt,demo:v.demo===true,entries:(Array.isArray(v.entries)?v.entries:[]).slice(0,20000).filter(e=>e&&typeof e.text==='string').map(e=>({at:okTime(e.at)?e.at:v.startedAt,text:e.text.slice(0,10000)})),draft:str(v.draft,10000),reflection:str(v.reflection,20000),completed:v.completed===true};
+ if(okTime(v.finishedAt))out.finishedAt=v.finishedAt;if(out.origin===undefined)delete out.origin;else if(validRoute(v.route,out))out.route=v.route;return out;}
+function sanitizeState(o){if(!o||typeof o!=='object'||o.version!==SAVE_VERSION||!Array.isArray(o.history))return null;const history=o.history.slice(-5000).map(sanitizeVoyage).filter(v=>v&&v.completed),current=o.current?sanitizeVoyage(o.current):null;
+ // a voyage saved without origin departs from the previous destination (same rule as getRoute)
+ if(current&&!current.origin)current.origin=history.filter(h=>h.id!==current.id).at(-1)?.destination.id||'earth';return{version:SAVE_VERSION,current,history};}
+let state={version:SAVE_VERSION,current:null,history:[]},storageBroken=false,recoveredSave=false;
+(function loadState(){let raw=null;try{raw=localStorage.getItem(KEY);}catch(e){storageBroken=true;return;}if(!raw)return;let parsed=null;try{parsed=sanitizeState(JSON.parse(raw));}catch(e){parsed=null;}
+ if(parsed){state=parsed;return;}
+ // Unreadable or tampered save: keep the original text aside (nothing is deleted), start fresh so the app keeps working.
+ const BK=`${KEY}-corrupt`;let kept=false;try{const old=localStorage.getItem(BK);if(old===raw)kept=true;else if(old===null){localStorage.setItem(BK,raw);kept=localStorage.getItem(BK)===raw;}}catch(e){}
+ if(kept){recoveredSave=true;try{localStorage.removeItem(KEY);}catch(e){}}else storageBroken=true;/* could not keep a copy: leave the original untouched and block writes */})();
 let lastPhase='',selectedMemory=-1;
 function persist(){if(storageBroken){$('saveStatus').textContent='저장 오류 · 기록 내보내기 필요';return false;}try{localStorage.setItem(KEY,JSON.stringify(state));$('saveStatus').textContent='✓ 이 브라우저에 저장됨';return true;}catch(e){storageBroken=true;$('saveStatus').textContent='저장 실패 · 기록 내보내기 필요';return false;}}
 function toast(s){$('toast').textContent=s;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',3200);}
@@ -38,7 +55,7 @@ $('closePanel').onclick=()=>$('flightPanel').close();
 $('flightPanel').addEventListener('click',e=>{if(e.target===$('flightPanel')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}});
 function start(destination,demo=false){if(state.current&&!state.current.completed)return toast('현재 항해의 탐사일지를 마무리하면 떠날 수 있어요.');const now=Date.now(),origin=state.current?.destination.id||state.history.at(-1)?.destination.id||'earth';if(origin===destination.id)return toast('현재 머무는 곳이에요. 다른 목적지를 골라 주세요.');const route=Astro.build(origin,destination.id,now);state.current={id:now,origin,route,destination,startedAt:now,arrivesAt:now+(demo?30000:destination.hours*HOUR),demo,entries:[],draft:'',reflection:'',completed:false};closeExplorer();persist();lastPhase='';render();$('flightPanel').close();toast(`${destination.name}(으)로 출발했어요.`);}
 function renderDestinations(){const locked=state.current&&!state.current.completed,origin=state.current?.destination.id||state.history.at(-1)?.destination.id||'earth';$('destinationList').innerHTML=destinations.map(d=>`<button class="destination" data-destination="${d.id}" ${locked||d.id===origin?'disabled':''}><span class="orb" style="background:${d.color}"></span><span><b>${d.name}</b><small>${d.place}</small><small>${d.description}</small><span class="duration">${d.id===origin?'현재 머무는 곳':`약 ${formatDuration(d.hours*HOUR)} →`}</span></span></button>`).join('')+(locked?'<p class="footnote">현재 항해의 탐사일지를 마무리하면 다음 목적지를 고를 수 있어요.</p>':'');document.querySelectorAll('[data-destination]').forEach(b=>b.onclick=()=>start(destinations.find(d=>d.id===b.dataset.destination)));}
-function renderRouteInfo(){const r=getRoute(),p=progress(),kind={kepler:'JPL 위치 기반 · 태양 중력 모의 전이',stellar:'관측 좌표 기반 · 가상 성간 항로',geometric:'좌표 연결 · 기하학적 가상 항로',cislunar:'지구–달 근거리 · 평균 위치 기반 가상 항로',local:'현지 관측'}[r.kind];$('routeHeading').textContent=`${Astro.names[r.origin]} → ${Astro.names[r.target]}`;$('routeInfo').innerHTML=`<p class="muted">${kind}</p><div class="data-grid"><div><small>계산 기준일 (UTC)</small><b>${new Date(r.epoch).toISOString().slice(0,10)}</b></div><div><small>모형 경로 길이</small><b>${Astro.distance(r.length)}</b></div><div><small>남은 모형 경로</small><b>${Astro.distance(Astro.remaining(r,p))}</b></div><div><small>${r.kind==='kepler'?'궤도 모형 속 시간':'좌표 기준'}</small><b>${r.kind==='kepler'?Math.round(r.days)+'일 → 게임 시간으로 축소':'J2000 · 시간/추진 모형 없음'}</b></div></div>`;}
+function renderRouteInfo(){const r=getRoute(),p=progress(),kind={kepler:'JPL 위치 기반 · 태양 중력 모의 전이',stellar:'관측 좌표 기반 · 가상 성간 항로',geometric:'좌표 연결 · 기하학적 가상 항로',cislunar:'지구–달 근거리 · 평균 위치 기반 가상 항로',local:'현지 관측'}[r.kind];$('routeHeading').textContent=`${Astro.names[r.origin]} → ${Astro.names[r.target]}`;$('routeInfo').innerHTML=`<p class="muted">${kind}</p><div class="data-grid"><div><small>계산 기준일 (UTC)</small><b>${isoDay(r.epoch)}</b></div><div><small>모형 경로 길이</small><b>${Astro.distance(r.length)}</b></div><div><small>남은 모형 경로</small><b>${Astro.distance(Astro.remaining(r,p))}</b></div><div><small>${r.kind==='kepler'?'궤도 모형 속 시간':'좌표 기준'}</small><b>${r.kind==='kepler'?Math.round(r.days)+'일 → 게임 시간으로 축소':'J2000 · 시간/추진 모형 없음'}</b></div></div>`;}
 function entriesHTML(entries){return entries.slice().reverse().map(e=>`<article class="entry"><time>${esc(date(e.at))}</time><p>${esc(e.text)}</p></article>`).join('');}
 function renderJournal(){const c=state.current,p=phase();$('journalHeading').textContent=p==='ready'?'떠나기 전의 설렘':p==='sailing'?'오늘은 어떤 하루였나요?':p==='arrived'?'이번 여정은 어땠나요?':'한 편의 여행이 남았어요';$('journalIntro').textContent=p==='ready'?'목적지를 고르고 첫 항해를 시작해 보세요.':p==='sailing'?'특별한 일이 없어도 괜찮아요. 오늘의 작은 장면을 남겨 주세요.':p==='arrived'?'도착했어요. 마음이 준비될 때 일지를 마무리하세요. 여기서 얼마든 쉬어도 좋아요.':'기록은 별 지도에 보관했어요. 다음 출발은 당신이 정해요.';
 if(!c){$('journalBody').innerHTML='<div class="empty">✧<p>아직 첫 항해가 시작되지 않았어요.<br>어떤 일주일을 우주에 남겨 볼까요?</p><button class="primary" id="chooseFirst">첫 목적지 고르기 →</button></div>';$('chooseFirst').onclick=()=>tab('destinations');return;}
@@ -63,7 +80,7 @@ $('previewPercent').textContent=`${Math.round(v*100)}%`;$('previewProgress').set
 $('scrubTrack').style.setProperty('--p',`${v*100}%`);$('scrubTrack').style.setProperty('--now',`${progress()*100}%`);$('scrubNow').hidden=!c||c.completed;
 $('scanDay').textContent=c?.demo?`${Math.round(v*30)}초 / 30초`:`D+${Math.floor(v*hours/24)} / ${Math.ceil(hours/24)}일`;
 const done=r.length-Astro.remaining(r,v);$('scanRemain').textContent=Astro.distance(Astro.remaining(r,v));$('scanDone').textContent=Astro.distance(done);
-if(r.kind==='kepler'||r.kind==='geometric'){$('scanDateLabel').textContent='궤도 모형 날짜';$('scanDate').textContent=new Date(r.epoch+v*r.days*DAY).toISOString().slice(0,10);}else{$('scanDateLabel').textContent='항로 종류';$('scanDate').textContent=r.kind==='cislunar'?'지구–달 근거리 항로':'성간 가상 항로';}}
+if(r.kind==='kepler'||r.kind==='geometric'){$('scanDateLabel').textContent='궤도 모형 날짜';$('scanDate').textContent=isoDay(r.epoch+v*r.days*DAY);}else{$('scanDateLabel').textContent='항로 종류';$('scanDate').textContent=r.kind==='cislunar'?'지구–달 근거리 항로':'성간 가상 항로';}}
 $('overviewBtn').onclick=()=>explorerOpen?closeExplorer():openExplorer('map');
 $('demoBtn').onclick=()=>{previewValue=null;openExplorer('flight',true);};
 $('progressTrack').onclick=e=>{const b=e.currentTarget.getBoundingClientRect();previewValue=null;openExplorer('map');scrub((e.clientX-b.left)/b.width);};
@@ -90,9 +107,18 @@ addEventListener('keydown',e=>{const t=e.target;if(e.isComposing||e.ctrlKey||e.m
 
 window.Game={snapshot(){if(previewStarted){previewValue=Math.min(1,(performance.now()-previewStarted)/PLAY_MS);if(previewValue>=1)setPlaying(false);}if(explorerOpen)updateExplorer();
 return {route:getRoute(),progress:viewProgress(),realProgress:progress(),preview:previewValue!==null,view:explorerOpen?viewMode:'flight',explorer:explorerOpen,destination:currentDestination(),phase:phase(),current:state.current};},open:tab,scrub,openExplorer,closeExplorer};
-$('exportBtn').onclick=()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`별사이의일기-${new Date().toISOString().slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('전체 기록을 파일로 내보냈어요.');};
+$('exportBtn').onclick=()=>{let friends=null;try{friends=JSON.parse(localStorage.getItem(FRIENDS_KEY));}catch(e){}const data={app:'star-diary',format:2,exportedAt:new Date().toISOString(),diary:state,friends};if(storageBroken){try{const raw=localStorage.getItem(KEY);if(raw)data.unreadableSave=raw;}catch(e){}}const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`별사이의일기-${new Date().toISOString().slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('전체 기록을 파일로 내보냈어요. 안전한 곳에 보관하세요.');};
+$('importBtn').onclick=()=>$('importFile').click();
+$('importFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(f.size>5e6)return toast('파일이 너무 커요. 5MB 이하 기록 파일만 가져올 수 있어요.');let obj=null;try{obj=JSON.parse(await f.text());}catch(err){return toast('읽을 수 없는 파일이에요.');}
+ const bundle=obj&&obj.app==='star-diary',s=sanitizeState(bundle?obj.diary:obj);if(!s)return toast('별 사이의 일기 기록 파일이 아니에요.');
+ if(!confirm(`기록 ${s.history.length}개${s.current?'와 진행 중인 항해':''}를 가져올까요?\n지금 이 기기의 기록은 따로 백업해 두고 바꿔요.`))return;
+ const full='저장 공간이 부족해 백업을 만들 수 없어요. 먼저 기록을 내보낸 뒤 다시 시도해 주세요.';try{localStorage.setItem(`${KEY}-before-import`,JSON.stringify(state));}catch(err){return toast(full);}
+ if(bundle&&obj.friends&&typeof obj.friends==='object'&&!Array.isArray(obj.friends)){try{localStorage.setItem(`${FRIENDS_KEY}-before-import`,localStorage.getItem(FRIENDS_KEY)||'');}catch(err){return toast(full);}try{localStorage.setItem(FRIENDS_KEY,JSON.stringify(obj.friends));}catch(err){}}
+ state=s;storageBroken=false;if(persist()){toast('기록을 가져왔어요.');setTimeout(()=>location.reload(),600);}};
 if(storageBroken)$('saveStatus').textContent='저장 데이터 확인 필요 · 원본 보존 중';render();setInterval(tick,1000);
 
 // Phone: fullscreen toggle (hidden when already running as an installed app)
 (function(){const b=$('fullBtn');if(!b)return;const standalone=matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches||navigator.standalone;if(standalone||!document.documentElement.requestFullscreen)b.hidden=true;
  b.onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen({navigationUI:'hide'}).catch(()=>{});};})();
+
+if(recoveredSave)setTimeout(()=>toast('저장 데이터가 손상되어 새로 시작했어요. 원래 데이터는 이 기기에 따로 보관했어요.'),800);
