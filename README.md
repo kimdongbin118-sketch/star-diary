@@ -1,4 +1,4 @@
-© 2026 김동빈. All rights reserved. 외부 자료(행성 사진·별 목록·글꼴·three.js)는 각 출처 라이선스를 따릅니다. → [출처 보기](COPYRIGHT.md)
+© 2026 김동빈. All rights reserved. 외부 자료(행성 사진·별 목록·천체 자료·글꼴·three.js)는 각 출처 라이선스를 따르며, CC BY-SA 4.0 파생 데이터(assets/stars.js, assets/deepsky-data.js)는 같은 라이선스로 제공됩니다. → [출처 보기](COPYRIGHT.md)
 
 # 별 사이의 일기 (Star Diary)
 실제 천체 사이를 실시간으로 여행하며 일기를 쓰는 아늑한 우주 게임입니다.

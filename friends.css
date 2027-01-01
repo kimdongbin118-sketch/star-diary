@@ -1,0 +1,125 @@
+/* 별 사이의 친구들 v2 — small extras for friends.js (bubble mood marks, friend card bond/mood). */
+/* mood mark after the speaker name in the speech bubble */
+.bubble[data-mood] .bubble-name::after{display:inline-block;margin-left:4px;font-size:13px;line-height:1}
+.bubble[data-mood="happy"] .bubble-name::after{content:'♪';animation:fr-bob 1.2s ease-in-out infinite}
+.bubble[data-mood="love"] .bubble-name::after{content:'♥';color:#ffe0ec;animation:fr-beat .9s ease-in-out infinite}
+.bubble[data-mood="surprised"] .bubble-name::after{content:'!';font-weight:700;animation:fr-pop .35s cubic-bezier(.3,1.8,.5,1)}
+.bubble[data-mood="sleepy"] .bubble-name::after{content:'z z';font-size:11px;opacity:.85;animation:fr-bob 2.4s ease-in-out infinite}
+.bubble[data-mood="sleepy"]{filter:saturate(.85)}
+@keyframes fr-bob{50%{transform:translateY(-3px)}}
+@keyframes fr-beat{50%{transform:scale(1.25)}}
+@keyframes fr-pop{from{transform:scale(.2)}}
+
+/* friend card: bond title + current mood */
+.friend-card .fr-bond{display:inline-block;margin:4px auto 0;padding:1px 10px;border-radius:999px;background:var(--c,#ffb3a1);color:#fff;font-size:12px;text-shadow:0 1px 0 #0003;box-shadow:0 2px 0 #0001}
+.friend-card .fr-mood{display:block;margin-top:3px;font-size:12px;color:var(--ink2,#8a7a90)}
+.friend-card .fr-mood::before{content:'☺ ';}
+.friend-card .fr-mood[data-mood="sleepy"]::before{content:'☾ ';}
+
+@media (prefers-reduced-motion: reduce){
+ .bubble[data-mood] .bubble-name::after{animation:none}
+}
+
+/* ---------- v3: collapsible extras inside the 친구들 tab ---------- */
+.fr-extras{display:grid;gap:10px;margin:16px 0 4px}
+.fr-sec{background:#fff;border-radius:20px;box-shadow:0 4px 0 #efe0cc;border:3px solid #fff;outline:2px dashed #f1dcc4;outline-offset:-7px;color:var(--ink,#5b4636)}
+.fr-sec>summary{list-style:none;display:flex;align-items:center;gap:8px;padding:11px 16px;cursor:pointer;font:17px var(--round,sans-serif);user-select:none;border-radius:18px}
+.fr-sec>summary::-webkit-details-marker{display:none}
+.fr-sec>summary::after{content:'▾';margin-left:4px;color:#e0708f;transition:transform .2s}
+.fr-sec:not([open])>summary::after{transform:rotate(-90deg)}
+.fr-sec>summary:focus-visible{outline:3px solid var(--mint,#7fd8be);outline-offset:2px}
+.fr-sec-title{flex:1}
+.fr-sec-badge{font-size:12px;background:#fff3df;color:var(--ink2,#8a7260);border-radius:999px;padding:2px 10px}
+.fr-sec-body{padding:0 14px 14px;display:grid;gap:8px}
+.fr-empty{margin:0;font-size:13px;color:var(--ink2,#8a7260);line-height:1.6}
+.fr-hint{font-size:11.5px;color:var(--ink2,#8a7260);line-height:1.6}
+.fr-face{width:44px;height:44px;border-radius:50%;background:var(--paper2,#fff3df);flex:none;border:3px solid var(--c,#ffb3a1);object-fit:cover}
+.fr-req,.fr-bond-row{display:flex;align-items:center;gap:10px;background:#fffaf3;border-radius:16px;padding:8px 10px;border-left:6px solid var(--c,#ffb3a1)}
+.fr-req.done{background:#f0fbf6;animation:fr-glow 1.8s ease-in-out infinite}
+.fr-req-main{flex:1;min-width:0;display:grid;gap:3px}
+.fr-req-main b{font-weight:400;font-size:15px}
+.fr-req-main small{font-size:12px;color:var(--ink2,#8a7260)}
+.fr-req-row{display:flex;align-items:center;gap:8px}
+.fr-req-num{font-size:12px;color:var(--ink2,#8a7260);white-space:nowrap}
+.fr-reward{font-size:12px;color:#e0708f;white-space:nowrap}
+.fr-bar{flex:1;display:block;height:9px;border-radius:999px;background:#f3e6d6;overflow:hidden;min-width:60px}
+.fr-bar i{display:block;height:100%;border-radius:999px;background:var(--mint,#7fd8be);transition:width .5s ease}
+.fr-req-btn,.fr-ask{min-width:0;font-size:13px;padding:6px 12px;border-width:2px;white-space:nowrap;flex:none}
+.fr-req.done .fr-req-btn{background:#ffe8f1;box-shadow:0 3px 0 #f0b6cc}
+.fr-req-foot{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.fr-ask-msg{font-size:12.5px;color:#4fa98c;flex:1;min-width:140px}
+.fr-stat{font-size:11.5px;color:var(--ink2,#8a7260);width:100%}
+.fr-bond-top{display:flex;align-items:center;gap:8px}
+.fr-bond-top b{font-weight:400;font-size:15px}
+.fr-bond-tag{font-size:11.5px;background:var(--c,#ffb3a1);color:#fff;border-radius:999px;padding:1px 9px;text-shadow:0 1px 0 #0003}
+.fr-bond-top .fr-req-num{margin-left:auto}
+.fr-bday{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.fr-bday li{display:flex;align-items:center;gap:8px;padding:5px 10px;border-radius:12px;background:#fffaf3;font-size:13px}
+.fr-bday li b{font-weight:400;white-space:nowrap}
+.fr-bday li small{flex:1;font-size:11.5px;color:var(--ink2,#8a7260);min-width:0}
+.fr-bday li.today{background:#fff0f6;box-shadow:0 0 0 2px #ffc4d8 inset}
+.fr-bday-e{font-size:18px;width:24px;text-align:center}
+.fr-dday{font-size:12px;color:#e0708f;white-space:nowrap}
+.fr-album{display:flex;flex-wrap:wrap;gap:6px}
+.fr-chip{font-size:12px;background:#fff3df;border-radius:999px;padding:3px 10px}
+.fr-chip i{font-style:normal}
+@keyframes fr-glow{50%{box-shadow:0 0 0 3px #bdf0dc}}
+
+/* friendship level-up moment */
+.fr-levelup{position:fixed;z-index:8;width:10px;height:10px;transform:translate(-50%,-50%);pointer-events:none}
+.fr-levelup::before{content:'';position:absolute;left:50%;top:50%;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:5px solid var(--c,#ff9fc4);box-shadow:0 0 18px var(--c,#ff9fc4);animation:fr-ring 1.2s ease-out forwards}
+.fr-levelup span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);white-space:nowrap;font:22px var(--round,sans-serif);color:#fff;background:var(--c,#ff9fc4);border:3px solid #fff;border-radius:999px;padding:3px 16px;text-shadow:0 1px 0 #0004;box-shadow:0 4px 0 #0002;animation:fr-lvtext 1.8s cubic-bezier(.3,1.6,.5,1) forwards}
+@keyframes fr-ring{from{transform:scale(.2);opacity:1}to{transform:scale(1.6);opacity:0}}
+@keyframes fr-lvtext{0%{transform:translate(-50%,-50%) scale(.3)}25%{transform:translate(-50%,-50%) scale(1.1)}80%{opacity:1}100%{transform:translate(-50%,-140%) scale(1);opacity:0}}
+
+/* ---------- visitors (visitors.js) ---------- */
+.vis-now{margin:0;font-size:13px;line-height:1.6;color:var(--ink,#5b4636)}
+.vis-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.vis-card{background:#fffaf3;border-radius:16px;padding:8px;text-align:center;border:3px solid #fff;outline:2px solid var(--c,#ffb3a1);outline-offset:-5px;display:grid;gap:2px;align-content:start}
+.vis-card.unknown{outline-color:#eadfce}
+.vis-card.here{background:#fff0f6;animation:fr-glow 1.8s ease-in-out infinite}
+.vis-card b{font-weight:400;font-size:15px}
+.vis-card small{font-size:11px;color:var(--ink2,#8a7260);line-height:1.45;word-break:keep-all;overflow-wrap:anywhere}
+.vis-emoji{font-size:28px;line-height:1.2}
+.vis-hearts{font-size:11px;color:#ff7fa8}
+.vis-hint{font-size:10.5px!important}
+.vis-cat{margin:6px 0 0;font:14px var(--round,sans-serif);font-weight:400;color:var(--ink2,#8a7260)}
+.vis-msg{font-size:12.5px;color:#e0708f;min-height:1em}
+.vis-shop{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.vis-item{min-width:0;display:flex;align-items:center;gap:7px;border-radius:16px;padding:7px 10px;text-align:left;font-size:13px;border-width:2px}
+.vis-item b{font-weight:400;font-size:13.5px;flex:1;min-width:0;word-break:keep-all;overflow-wrap:anywhere;line-height:1.3}
+.vis-item small{font-size:11.5px;color:#e0708f;white-space:nowrap}
+.vis-item.on{background:#e9fbf4;box-shadow:0 3px 0 #a9dcc9}
+.vis-item.closed{opacity:.7}
+.vis-sw{width:24px;height:24px;flex:none;border-radius:50%;background:var(--p,#fff3df);border:2px solid #fff;box-shadow:0 2px 0 #0002;font-style:normal;font-size:15px;display:grid;place-items:center}
+/* 두더's telescope: eyepiece vignette over the 3D view */
+.vis-scope{position:fixed;inset:0;z-index:4;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 42%,#0000 0,#0000 30vmin,#1a1430cc 34vmin,#0e0a1cf2 60vmin)}
+.vis-scope::after{content:'';position:absolute;left:50%;top:42%;width:62vmin;height:62vmin;transform:translate(-50%,-50%);border-radius:50%;border:3px solid #ffe7a080;box-shadow:0 0 30px #ffe7a040 inset}
+@media(max-width:640px){
+ .vis-grid{grid-template-columns:repeat(2,1fr)}
+ .vis-shop{grid-template-columns:repeat(2,1fr)}
+ /* name on top, price/state under it, so names never break mid-word in the narrow 2-column grid */
+ .vis-item{display:grid;grid-template-columns:24px minmax(0,1fr);column-gap:7px;row-gap:1px;align-items:center}
+ .vis-item .vis-sw{grid-row:span 2}
+ .vis-item small{grid-column:2}
+ .fr-req,.fr-bond-row{flex-wrap:wrap}
+ .fr-req-btn{margin-left:54px}
+}
+@media (prefers-reduced-motion: reduce){
+ .fr-req.done,.vis-card.here{animation:none}
+ .fr-levelup::before{animation:none;opacity:0}
+ .fr-levelup span{animation:none;opacity:.95}
+}
+/* speech bubble tail follows the speaker's real x (friends.js sets --tail when the bubble is held inside the screen edge) */
+.bubble::after{left:var(--tail,50%)}
+/* visitor bubbles are a little narrower so they cover less of 모모·토리 next to the ship */
+.bubble.guest{width:min(320px,74vw)}
+/* 바다's shop: balance line and items the player cannot afford yet */
+.vis-wallet{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 0;padding:6px 12px;border-radius:14px;background:#fff7e6;border:2px solid #fff;box-shadow:0 2px 0 #0001;font-size:13px;color:var(--ink,#5b4636)}
+.vis-wallet b{font-weight:400;font-size:15px;color:#e0a020}
+.vis-wallet small{font-size:11.5px;color:var(--ink2,#8a7260);line-height:1.45}
+.vis-item.poor{opacity:.72;background:#fbf6ef;box-shadow:0 2px 0 #0000000d}
+.vis-item.poor small{color:var(--ink2,#8a7260)}
+/* planet name tags fade while a speech bubble sits on top of them (friends.js toggles .under-bubble) */
+.target-tag{transition:opacity .25s ease}
+.target-tag.under-bubble{opacity:0!important}

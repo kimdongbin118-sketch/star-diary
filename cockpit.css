@@ -64,6 +64,7 @@ kbd{font:13px/1 var(--round);color:var(--ink2);background:var(--paper2);border-r
 /* in-world labels: rounded name tags */
 .target-tag{position:fixed;pointer-events:none;color:var(--ink);font-size:15px;z-index:1;transform:translate(20px,-50%);white-space:nowrap;background:var(--paper);padding:3px 12px 4px;border-radius:14px;border:2px solid #fff;box-shadow:0 3px 0 #0003}
 .target-tag::before{content:'';position:absolute;left:-9px;top:50%;width:12px;height:12px;background:var(--paper);transform:translateY(-50%) rotate(45deg);border-left:2px solid #fff;border-bottom:2px solid #fff}
+#planetLabel{transition:opacity .45s}#planetLabel.dim{opacity:.15}
 .target-tag small{display:block;font-size:12px;color:#e0708f;margin-top:-2px}
 .target-tag.route-label{font-size:13px}.target-tag.route-label small{color:var(--mint2)}
 .target-tag.route-label.ship{background:#fff0f6}.target-tag.route-label.ship::before{background:#fff0f6}
@@ -107,7 +108,7 @@ body.exploring .telemetry,body.exploring .view-tools,body.exploring .source-hint
 .bubble::after{content:'';position:absolute;left:50%;bottom:-14px;width:22px;height:22px;background:var(--paper);transform:translateX(-50%) rotate(45deg);border-right:4px solid #fff;border-bottom:4px solid #fff;border-radius:0 0 6px 0}
 .bubble.pop{animation:popin .35s cubic-bezier(.3,1.7,.5,1)}@keyframes popin{from{transform:translate(-50%,-90%) scale(.6);opacity:0}}
 .bubble-name{position:absolute;top:-16px;left:18px;background:var(--c,#ffb3a1);color:#fff;padding:2px 14px;border-radius:999px;font-weight:400;font-size:15px;border:3px solid #fff;text-shadow:0 1px 0 #0004;box-shadow:0 3px 0 #0002}
-.bubble-text{margin:6px 0 4px;font-size:16px;line-height:1.55;min-height:2.5em;overflow-wrap:anywhere}
+.bubble-text{margin:6px 0 4px;font-size:16px;line-height:1.55;min-height:2.5em;word-break:keep-all;overflow-wrap:anywhere}
 .bubble-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .bubble-action{font-size:13px;padding:4px 12px;border-width:2px;background:#e9fbf4;box-shadow:0 3px 0 #a9dcc9;margin-right:auto}
 .bubble-next{color:#e0708f;font-size:12px;animation:nudge 1s ease-in-out infinite}@keyframes nudge{50%{transform:translateY(3px)}}
@@ -182,8 +183,10 @@ textarea:focus{outline:none;border-color:var(--mint)}
 .paint b{font-weight:400;font-size:15px}.paint small{margin-left:auto;font-size:12px;color:#e0708f}
 .paint.on{background:#e9fbf4;box-shadow:0 4px 0 #a9dcc9}
 
-#toast{position:fixed;top:24px;left:50%;transform:translateX(-50%);background:var(--paper);color:var(--ink);border:4px solid #fff;border-radius:999px;padding:10px 24px;display:none;z-index:12;font-size:16px;max-width:88vw;box-shadow:0 5px 0 var(--shadow),0 10px 26px #0005;animation:drop .4s cubic-bezier(.3,1.7,.5,1)}
-@keyframes drop{from{opacity:0;transform:translate(-50%,-16px) scale(.9)}}
+#toast{position:fixed;top:24px;left:0;right:0;margin:0 auto;width:max-content;max-width:min(88vw,1000px);box-sizing:border-box;text-align:center;word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance;line-height:1.45;pointer-events:none;background:var(--paper);color:var(--ink);border:4px solid #fff;border-radius:26px;padding:10px 24px;display:none;z-index:12;font-size:16px;box-shadow:0 5px 0 var(--shadow),0 10px 26px #0005;animation:drop .4s cubic-bezier(.3,1.7,.5,1)}
+@keyframes drop{from{opacity:0;transform:translateY(-16px) scale(.9)}}
+/* phone: app.js sets top just under the masthead; the bubble stays left of the round view buttons */
+@media(max-width:640px){#toast{left:12px;right:66px;max-width:calc(100vw - 78px);font-size:14px;padding:8px 16px;border-width:3px;border-radius:20px}}
 .render-error{position:fixed;inset:35% 15%;padding:25px;background:var(--paper);border-radius:24px;z-index:8}
 .hidden{display:none!important}[hidden]{display:none!important}
 
@@ -242,3 +245,41 @@ body.exploring .copyright-foot{display:none}
 .copyright-main{font-size:18px;margin:6px 0 10px}
 .license-list{padding-left:18px;line-height:1.7;font-size:14px}.license-list a,#info a{color:#6a55c9}
 .save-row #importBtn{margin-left:6px}
+/* ===== Route mini-map & diary flags ===== */
+.mini-route{display:block;width:100%;height:92px;margin-top:10px;border-radius:16px;background:#fbf3e6;box-shadow:inset 0 2px 0 #ecdcc4;cursor:pointer}
+.mini-toggle{display:none;align-self:center;font-size:16px;padding:4px 9px;min-height:0}
+.telemetry-top{align-items:flex-start}
+@media(max-width:640px){.mini-route{display:none;height:84px}.telemetry.show-mini .mini-route{display:block}.mini-toggle{display:inline-flex}.mini-toggle[aria-pressed=true]{background:#e6f8f1}}
+.flag-pin{position:absolute;bottom:100%;width:16px;height:22px;padding:0;min-height:0!important;margin:0 0 -6px -2px;background:none;border:0;box-shadow:none;cursor:pointer;z-index:2;transform-origin:2px 100%;animation:flagPop .5s cubic-bezier(.3,1.8,.5,1)}
+.flag-pin::before{content:'';position:absolute;left:1px;bottom:0;width:2.5px;height:20px;border-radius:2px;background:#8a6d55}
+.flag-pin::after{content:'';position:absolute;left:3px;top:0;width:12px;height:9px;background:var(--c);clip-path:polygon(0 0,100% 30%,72% 55%,100% 85%,0 100%);animation:flagWave 1.6s ease-in-out infinite}
+.flag-pin.final::after{clip-path:polygon(50% 0,63% 35%,100% 38%,70% 60%,80% 100%,50% 78%,20% 100%,30% 60%,0 38%,37% 35%);width:12px;height:12px;left:-4px;top:-4px}
+.flag-pin:hover,.flag-pin:focus-visible{transform:scale(1.25)}
+@keyframes flagPop{from{transform:scale(0) rotate(-20deg)}}
+@keyframes flagWave{50%{transform:skewY(-8deg) scaleX(.9)}}
+.flag-card{position:fixed;z-index:14;width:min(300px,86vw);background:var(--paper);color:var(--ink);border:4px solid #fff;border-top:8px solid var(--c);border-radius:20px;padding:12px 16px 12px;box-shadow:0 5px 0 var(--shadow),0 12px 30px #0005;animation:drop .35s cubic-bezier(.3,1.7,.5,1)}
+.flag-card b{display:block;font-size:14px;padding-right:22px}.flag-card small{display:block;color:var(--ink2);font-size:12px;margin:2px 0 6px}
+.flag-card p{margin:0 0 10px;white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.5;max-height:9em;overflow:auto}
+.flag-close{position:absolute;top:6px;right:8px;padding:0 8px;font-size:18px;min-height:0!important;box-shadow:none}
+.flag-open{font-size:13px;padding:5px 12px}
+.voyage-stats{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:10px 0 14px}.voyage-stats div{background:#fbf3e6;border-radius:14px;padding:8px 6px;text-align:center}.voyage-stats small{display:block;font-size:11px;color:var(--ink2)}.voyage-stats b{font-size:15px}
+@media(max-width:640px){.voyage-stats{grid-template-columns:repeat(3,1fr)}}
+.source-hint{display:none}
+/* v4 destinations */
+.dest-group{margin:10px 0;border-radius:24px;background:var(--paper2);box-shadow:0 3px 0 var(--shadow);overflow:hidden}
+.dest-group>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 18px;font:18px/1.3 var(--round);color:var(--ink);user-select:none;-webkit-tap-highlight-color:transparent}
+.dest-group>summary::-webkit-details-marker{display:none}
+.dest-group>summary::after{content:'▾';font-size:16px;color:var(--ink2);transition:transform .2s}
+.dest-group:not([open])>summary::after{transform:rotate(-90deg)}
+.dest-group>summary:focus-visible{outline:3px solid var(--lav);outline-offset:-3px;border-radius:24px}
+.dest-group-title{flex:1}
+.dest-group-count{font:13px var(--round);color:#e0708f;background:#fffaf0;padding:2px 10px;border-radius:999px}
+.dest-group>.destination{margin:0 0 8px;width:calc(100% - 16px);margin-left:8px}
+.dest-group>.destination:last-child{margin-bottom:10px}
+.target-tag small.art-tag{font-size:11px;color:var(--ink2);opacity:.8}
+@media(prefers-reduced-motion:reduce){.dest-group>summary::after{transition:none}}
+.dest-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.dest-chip{font:14px/1.2 var(--round);color:var(--ink);background:var(--paper2);border:2px solid #fff;border-radius:999px;padding:7px 12px;box-shadow:0 2px 0 var(--shadow);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.dest-chip:focus-visible{outline:3px solid var(--lav);outline-offset:2px}
+.dest-group{scroll-margin-top:8px}
+@media(prefers-reduced-motion:reduce){#toast,.bubble.pop,.dust-chip.bump,#dustChip.bump{animation:none}.fx{animation-duration:.01s}}

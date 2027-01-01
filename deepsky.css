@@ -1,0 +1,28 @@
+/* deep-sky fact card styles (v4) — matches the pastel .flag-card look (cockpit.css) */
+.ds-card{position:fixed;z-index:14;width:min(300px,86vw);background:var(--paper,#fffaf0);color:var(--ink,#5b4636);border:4px solid #fff;border-top:8px solid var(--c,#ffe58a);border-radius:20px;padding:12px 16px 10px;box-shadow:0 5px 0 var(--shadow,#d9c3a8),0 12px 30px #0005;animation:dsPop .32s cubic-bezier(.3,1.7,.5,1)}
+.ds-card[hidden]{display:none}
+.ds-card b{display:block;font-size:15px;padding-right:26px;line-height:1.35;word-break:keep-all}
+.ds-card small{display:block;color:var(--ink2,#8a7260);font-size:12px;margin:2px 0 8px}
+.ds-close{position:absolute;top:6px;right:8px;padding:0 8px;font-size:18px;min-height:0!important;box-shadow:none;background:none;border:0;color:var(--ink2,#8a7260);cursor:pointer}
+.ds-rows{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0 0 8px;font-size:13px}
+.ds-rows dt{color:var(--ink2,#8a7260);margin:0}
+.ds-rows dd{margin:0;font-weight:600}
+.ds-card p{margin:0 0 8px;font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;max-height:9em;overflow:auto}
+.ds-art{font-size:11px;color:var(--ink2,#8a7260);margin:0 0 4px}
+.ds-note{display:inline-block;font-size:12px;background:#fff1c9;border-radius:999px;padding:2px 10px}
+@keyframes dsPop{from{opacity:0;transform:translateY(-12px) scale(.92)}}
+
+.ds-con-label{position:fixed;left:0;top:0;z-index:1;pointer-events:none;font-size:11px;color:#e4dcff;opacity:.72;text-shadow:0 1px 3px #0b0a24,0 0 6px #0b0a24;white-space:nowrap;will-change:transform}
+.ds-con-label[hidden]{display:none}
+
+.ds-pointer{position:fixed;left:0;top:0;z-index:5;pointer-events:none;display:flex;align-items:center;gap:5px;background:var(--paper,#fffaf0);color:var(--ink,#5b4636);border:3px solid #fff;border-radius:999px;padding:3px 11px 3px 7px;font-size:12px;box-shadow:0 3px 0 var(--shadow,#d9c3a8);white-space:nowrap}
+.ds-pointer[hidden]{display:none}
+.ds-pointer>span:last-child{overflow:hidden;text-overflow:ellipsis;max-width:62vw}
+/* notched CSS arrowhead (points right at 0 rad) so rotate(ang) is exact on every font; the old ➤ glyph is drawn tilted in some fonts */
+.ds-pointer-arrow{display:inline-block;flex:none;width:13px;height:12px;margin:0 1px;background:#e8a33a;clip-path:polygon(0 0,100% 50%,0 100%,32% 50%)}
+
+@media (prefers-reduced-motion: reduce){.ds-card{animation:none}}
+
+/* while a fact card is open, a friend's speech bubble quietly steps aside (it comes back when the card closes) */
+.bubble{transition:opacity .2s ease,visibility .2s}
+body.ds-card-open .bubble{opacity:0;visibility:hidden;pointer-events:none}
