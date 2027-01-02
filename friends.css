@@ -123,3 +123,22 @@
 /* planet name tags fade while a speech bubble sits on top of them (friends.js toggles .under-bubble) */
 .target-tag{transition:opacity .25s ease}
 .target-tag.under-bubble{opacity:0!important}
+/* 별가루 병: tiny jar inside the ✦ stardust chip (friends.js prepends .dust-jar into #dustChip); --fill 0..1 */
+.dust-jar{position:relative;display:inline-block;width:15px;height:19px;margin-right:1px;border:2px solid #c9b59c;border-top-width:2px;border-radius:5px 5px 7px 7px;background:#fffdf7;overflow:hidden;flex:none;box-shadow:inset 0 -1px 0 #0000000d}
+.dust-jar .jar-lid{position:absolute;left:1px;right:1px;top:0;height:3px;background:#f3c9a8;border-radius:2px;z-index:2}
+.dust-jar .jar-fill{position:absolute;left:0;right:0;bottom:0;height:calc(var(--fill,0)*100%);background:linear-gradient(#ffe9a6,#ffd06b);box-shadow:0 0 6px #ffe08a;transition:height .6s cubic-bezier(.3,1.5,.5,1)}
+.dust-jar .jar-fill::after{content:'';position:absolute;left:3px;top:2px;width:2px;height:2px;border-radius:50%;background:#fff;opacity:.9}
+.dust-jar.fill-bump{animation:jar-wobble .55s ease}
+.dust-jar.pour{animation:jar-pour .9s ease}
+@keyframes jar-wobble{30%{transform:rotate(-9deg) scale(1.12)}65%{transform:rotate(6deg)}}
+@keyframes jar-pour{25%{transform:scale(1.3);box-shadow:0 0 12px #ffe08a}60%{transform:rotate(-14deg) scale(1.15)}}
+.candy-fly{position:fixed;z-index:60;pointer-events:none;font-size:18px;color:#f5b400;text-shadow:0 0 8px #fff3b0,0 1px 0 #fff;transform:translate(-50%,-50%);transition:transform .75s cubic-bezier(.5,-.3,.6,1),opacity .75s ease-in}
+.candy-fly.go{transform:translate(calc(-50% + var(--tx,0px)),calc(-50% + var(--ty,0px))) scale(.6);opacity:.35}
+@media(max-width:640px){.dust-jar{width:13px;height:16px}}
+@media(prefers-reduced-motion:reduce){.dust-jar.fill-bump,.dust-jar.pour{animation:none}.dust-jar .jar-fill{transition:none}.candy-fly{display:none}}
+/* when the speaker sits high on a small screen, the bubble hangs below it (tail on top) so it never covers the route caption */
+.bubble.below{transform:translate(-50%,0)}
+.bubble.below::after{bottom:auto;top:-14px;border-right:0;border-bottom:0;border-left:4px solid #fff;border-top:4px solid #fff;border-radius:6px 0 0 0}
+.bubble.below.pop{animation:fr-popdown .35s cubic-bezier(.3,1.7,.5,1)}
+@keyframes fr-popdown{from{transform:translate(-50%,-10%) scale(.6);opacity:0}}
+@media(prefers-reduced-motion:reduce){.bubble.below.pop{animation:none}}

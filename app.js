@@ -167,8 +167,8 @@ addEventListener('keydown',e=>{const t=e.target;if(e.isComposing||e.ctrlKey||e.m
 
 window.Game={snapshot(){if(previewStarted){previewValue=Math.min(1,(performance.now()-previewStarted)/PLAY_MS);if(previewValue>=1)setPlaying(false);}if(explorerOpen)updateExplorer();
 return {route:getRoute(),progress:viewProgress(),realProgress:progress(),preview:previewValue!==null,view:explorerOpen?viewMode:'flight',explorer:explorerOpen,destination:currentDestination(),phase:phase(),current:state.current};},open:tab,scrub,openExplorer,closeExplorer};
-// ---- Export / import: diary + every side save (friends, 도감, wishes/fx, captain profile, visitors). format 3; format 2 files still import. ----
-const QA_SAVE=KEY.includes('qa'),EXTRA_SAVES={codex:QA_SAVE?'star-diary-codex-v1-qa':'star-diary-codex-v1',fx:QA_SAVE?'star-diary-fx-v1-qa':'star-diary-fx-v1',profile:QA_SAVE?'star-diary-profile-v1-qa':'star-diary-profile-v1',visitors:QA_SAVE?'star-diary-visitors-v1-qa':'star-diary-visitors-v1'};
+// ---- Export / import: diary + every side save (friends, 도감, wishes/fx, captain profile, visitors, v5 우리 집 home — home.js re-validates it with clean() on load). format 3; format 2 files still import. ----
+const QA_SAVE=KEY.includes('qa'),EXTRA_SAVES={codex:QA_SAVE?'star-diary-codex-v1-qa':'star-diary-codex-v1',fx:QA_SAVE?'star-diary-fx-v1-qa':'star-diary-fx-v1',profile:QA_SAVE?'star-diary-profile-v1-qa':'star-diary-profile-v1',visitors:QA_SAVE?'star-diary-visitors-v1-qa':'star-diary-visitors-v1',home:QA_SAVE?'star-diary-home-v1-qa':'star-diary-home-v1'};
 const PART_MAX=1.5e6,plainObj=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
 $('exportBtn').onclick=()=>{const read=k=>{try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}};const data={app:'star-diary',format:3,exportedAt:new Date().toISOString(),diary:state,friends:read(FRIENDS_KEY)};for(const [part,k] of Object.entries(EXTRA_SAVES)){let v=read(k);if(part==='profile'&&plainObj(v)&&typeof window.Ships?.cleanProfile==='function')v=Ships.cleanProfile(v);if(plainObj(v))data[part]=v;}if(storageBroken){try{const raw=localStorage.getItem(KEY);if(raw)data.unreadableSave=raw;}catch(e){}}const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;const d=new Date();a.download=`별사이의일기-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('전체 기록을 파일로 내보냈어요. 안전한 곳에 보관하세요.');};
 $('importBtn').onclick=()=>$('importFile').click();
@@ -179,9 +179,9 @@ Storage.prototype.removeItem=function(k){if(importLock&&this===localStorage&&imp
 $('importFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(f.size>5e6)return toast('파일이 너무 커요. 5MB 이하 기록 파일만 가져올 수 있어요.');let obj=null;try{obj=JSON.parse(await f.text());}catch(err){return toast('읽을 수 없는 파일이에요.');}
  const bundle=obj&&obj.app==='star-diary',s=sanitizeState(bundle?obj.diary:obj);if(!s)return toast('별 사이의 일기 기록 파일이 아니에요.');
  // side saves: each must be a plain object under the size limit (friends also needs version 1); each module re-validates fully on load
- const parts=[],skipped=[],NAMES={friends:'친구',codex:'관측 도감',fx:'소원·하늘 이벤트',profile:'선장 정보',visitors:'손님'};
+ const parts=[],skipped=[],NAMES={friends:'친구',codex:'관측 도감',fx:'소원·하늘 이벤트',profile:'선장 정보',visitors:'손님',home:'우리 집'};
  if(bundle)for(const [part,k] of [['friends',FRIENDS_KEY],...Object.entries(EXTRA_SAVES)]){if(obj[part]==null)continue;const v=obj[part];let txt='';try{txt=JSON.stringify(v);}catch(err){}
-  if(!plainObj(v)||!txt||txt.length>PART_MAX||(part==='friends'&&v.version!==1))skipped.push(NAMES[part]);else parts.push({k,txt,part,v});}
+  if(!plainObj(v)||!txt||txt.length>PART_MAX||((part==='friends'||part==='home')&&v.version!==1))skipped.push(NAMES[part]);else parts.push({k,txt,part,v});}
  // the visitor save also lives inside the friends save (ext.visitors) and that copy wins on load: when the file's friends part is not used,
  // put the file's visitors into this device's friends save too (and drop the 'bound' marker), so the imported visitors really load
  const vp=parts.find(x=>x.part==='visitors');if(vp&&!parts.some(x=>x.part==='friends')){const vis={...vp.v};delete vis.bound;vp.txt=JSON.stringify(vis);

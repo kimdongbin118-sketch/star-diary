@@ -14,7 +14,9 @@ const clamp01=x=>x<0?0:x>1?1:x,TAU=Math.PI*2;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches,A=reduced?.25:1;
 // v3 fields (all optional, old saves load as-is): req (friends' small requests, max 3), reqNext/reqDone, bdays (last birthday party per friend), album (pair moments seen)
 // v4: ext = small saves of other modules (ext.visitors from visitors.js) so they ride along with export/import; each module re-validates its own part
-const blankSave=()=>({version:1,stardust:0,hearts:{},met:{},talked:{},items:[],paint:'peach',owned:['peach'],wishes:0,lastLetter:'',letters:0,req:[],reqNext:0,reqDone:0,bdays:{},album:[],ext:{}});
+const blankSave=()=>({version:1,stardust:0,hearts:{},met:{},talked:{},items:[],paint:'peach',owned:['peach'],wishes:0,lastLetter:'',letters:0,req:[],reqNext:0,reqDone:0,bdays:{},album:[],ext:{},jar:0});
+// 별사탕: 한 번에 하나만, 가끔 콩알호 곁으로 살며시 떠와요. 5개 모으면 별가루 병이 가득 차 보너스.
+const JAR_FULL=5,CANDY_NEED=2;
 let save=blankSave();
 // Saved data is untrusted: copy only known fields with checked types/ranges.
 function cleanSave(v){const o=blankSave();if(!v||typeof v!=='object'||v.version!==1)return o;const int=(x,max)=>Number.isFinite(x)?Math.max(0,Math.min(max,Math.floor(x))):0,ID=/^[a-z][a-z0-9-]{0,31}$/,DATE=/^\d{4}-\d{2}-\d{2}$/;
@@ -24,8 +26,8 @@ function cleanSave(v){const o=blankSave();if(!v||typeof v!=='object'||v.version!
  const own=(obj,k)=>!!obj&&typeof obj==='object'&&Object.prototype.hasOwnProperty.call(obj,k),argOk=r=>r.kind==='voyage'?typeof r.arg==='string'&&typeof Astro!=='undefined'&&own(Astro.names,r.arg)&&typeof Astro.names[r.arg]==='string':r.kind==='hello'?WHO.includes(r.arg):true;
  if(v.bdays&&typeof v.bdays==='object'&&!Array.isArray(v.bdays))for(const [id,d] of Object.entries(v.bdays).slice(0,64))if(ID.test(id)&&typeof d==='string'&&DATE.test(d))o.bdays[id]=d;
  o.album=Array.isArray(v.album)?[...new Set(v.album.filter(y=>typeof y==='string'&&ID.test(y)))].slice(0,200):[];
- o.req=(Array.isArray(v.req)?v.req:[]).filter(r=>r&&typeof r==='object'&&WHO.includes(r.who)&&KINDS.includes(r.kind)&&argOk(r)&&!used.has(r.who)&&used.add(r.who)).slice(0,3).map(r=>{const need=Math.max(1,int(r.need,20));return{who:r.who,kind:r.kind,arg:(r.kind==='voyage'||r.kind==='hello')?r.arg:'',need,prog:Math.min(need,int(r.prog,20)),base:int(r.base,1e6),at:Math.min(now,int(r.at,8.64e15)),until:Math.min(int(r.until,8.64e15)||now+2*864e5,now+3*864e5),done:r.done===true};});
- o.stardust=int(v.stardust,1e7);o.wishes=int(v.wishes,1e7);o.letters=int(v.letters,1e7);
+ o.req=(Array.isArray(v.req)?v.req:[]).filter(r=>r&&typeof r==='object'&&WHO.includes(r.who)&&KINDS.includes(r.kind)&&argOk(r)&&!used.has(r.who)&&used.add(r.who)).slice(0,3).map(r=>{const need=r.kind==='candy'?Math.min(CANDY_NEED,Math.max(1,int(r.need,20))):Math.max(1,int(r.need,20));return{who:r.who,kind:r.kind,arg:(r.kind==='voyage'||r.kind==='hello')?r.arg:'',need,prog:Math.min(need,int(r.prog,20)),base:int(r.base,1e6),at:Math.min(now,int(r.at,8.64e15)),until:Math.min(int(r.until,8.64e15)||now+2*864e5,now+3*864e5),done:r.done===true};});
+ o.stardust=int(v.stardust,1e7);o.jar=Math.min(JAR_FULL-1,int(v.jar,1e3));o.wishes=int(v.wishes,1e7);o.letters=int(v.letters,1e7);
  for(const k of ['hearts','met','talked'])if(v[k]&&typeof v[k]==='object'&&!Array.isArray(v[k]))for(const [id,val] of Object.entries(v[k]).slice(0,64)){if(!ID.test(id))continue;if(k==='hearts')o.hearts[id]=int(val,10);else if(typeof val==='string'&&DATE.test(val))o[k][id]=val;}
  const ids=x=>Array.isArray(x)?[...new Set(x.filter(y=>typeof y==='string'&&ID.test(y)))]:[];const seen=new Set();
  // gifts are stored as {id,at,from}; very old saves may hold plain id strings
@@ -261,9 +263,31 @@ function live(id,now,dt){const st=ST[id],m=models[id];
  for(const f of m.userData.faces)updateFace(f,st.mood,dt,st);}
 
 /* konpeito (별사탕) to collect & shooting stars to wish on */
-const CANDY=['#ffb3c7','#ffe48a','#a8f0d0','#c8b6ff','#9fd6ff','#ffffff'],candies=[];
-for(let i=0;i<6;i++){const m=new T.Mesh(starGeo(.2,.1,.08),toon(CANDY[i%CANDY.length],{emissive:CANDY[i%CANDY.length],emissiveIntensity:.25}));outline(m,1.15);m.userData.pick='candy';m.userData.respawn=0;foreground.add(m);candies.push(m);placeCandy(m);}
-function placeCandy(m){let x,y;do{x=rand(-8,8);y=rand(-3.2,4);}while(Math.abs(x)<2.6&&Math.abs(y+1.5)<1.8);m.position.set(x,y,rand(-5,6));m.userData.base=m.position.y;m.userData.phase=Math.random()*9;m.visible=true;}
+const CANDY=['#ffd3de','#fff0b8','#cdf3e2','#e0d6ff','#cfe9ff'],candies=[];
+// one small soft candy with a faint glow; it drifts in from the side, rests beside the ship, then drifts away if left alone
+const candy=new T.Group();candy.visible=false;candy.userData.pick='candy';foreground.add(candy);candies.push(candy);
+const candyMat=toon(CANDY[0],{emissive:CANDY[0],emissiveIntensity:.35}),candyBody=new T.Mesh(starGeo(.13,.065,.055),candyMat);outline(candyBody,1.1);candy.add(candyBody);
+const candyGlowMat=new T.SpriteMaterial({map:glowTex,color:CANDY[0],transparent:true,opacity:.32,depthWrite:false,blending:T.AdditiveBlending}),candyGlow=new T.Sprite(candyGlowMat);candyGlow.scale.setScalar(1.05);candyGlow.userData.alt=true;candy.add(candyGlow);
+candy.add(new T.Mesh(new T.SphereGeometry(.75,8,6),new T.MeshBasicMaterial({visible:false}))); // bigger tap area for fingers
+const CANDY_STAY=50000,candyFrom=new T.Vector3(),candyRest=new T.Vector3();
+let candyT=-1,candyStart=0,candySide=1,candyNext=performance.now()+rand(45000,75000);
+const candyWanted=()=>save.req.some(r=>r.kind==='candy'&&!r.done);
+function candyGap(){return candyWanted()?rand(50000,80000):rand(150000,240000);} // a few minutes apart (sooner while a friend asked for candy)
+function spawnCandy(now){const c=CANDY[Math.floor(Math.random()*CANDY.length)];candyMat.color.set(c);candyMat.emissive.set(c);candyGlowMat.color.set(c);candySide=Math.random()<.5?-1:1;candyT=0;candyStart=now;candy.visible=true;candy.scale.setScalar(.01);}
+function stepCandy(t,now,nar){if(candyT<0){if(now>candyNext&&!document.hidden)spawnCandy(now);return;}
+ const el=now-candyStart,sx=Math.max(.55,nar);candyRest.set(ship.position.x+candySide*3.4*sx,ship.position.y+1.9,ship.position.z+1.2);candyFrom.set(candyRest.x+candySide*7*sx,candyRest.y+1.2,candyRest.z-2);
+ let k,sc;if(el<CANDY_STAY){k=reduced?1:easeInOut(Math.min(1,el/6000));sc=Math.min(1,el/(reduced?800:2500));candy.position.lerpVectors(candyFrom,candyRest,k);}
+ else{const u=Math.min(1,(el-CANDY_STAY)/5000);sc=1-u;candy.position.lerpVectors(candyRest,candyFrom,reduced?0:easeInOut(u));if(u>=1){candy.visible=false;candyT=-1;candyNext=now+candyGap();return;}}
+ candy.position.y+=Math.sin(t*.0014)*.12*A;candyBody.rotation.z=t*.0007*A;candyBody.rotation.y=Math.sin(t*.0009)*.5*A;candy.scale.setScalar(Math.max(.01,sc));candyGlowMat.opacity=(.24+.1*Math.sin(t*.002))*sc;}
+/* 별가루 병 (HUD): a tiny jar next to the ✦ counter fills one step per candy; a full jar pours +5 ✦ */
+const jar=(()=>{const chip=$('dustChip');if(!chip)return null;const j=document.createElement('span');j.className='dust-jar';j.setAttribute('aria-hidden','true');const lid=document.createElement('i');lid.className='jar-lid';const fill=document.createElement('i');fill.className='jar-fill';j.append(lid,fill);chip.prepend(j);return j;})();
+function drawJar(){if(!jar)return;jar.style.setProperty('--fill',String(save.jar/JAR_FULL));const chip=$('dustChip');if(chip)chip.title=`별가루: 별사탕·별똥별·친구와 인사로 모아요 · 별가루 병 ${save.jar} / ${JAR_FULL}`;}
+drawJar();
+function flyToJar(x,y,done){const r=jar?jar.getBoundingClientRect():null;if(!r||reduced){done();return;}const f=document.createElement('span');f.className='candy-fly';f.textContent='✦';f.style.left=x+'px';f.style.top=y+'px';document.body.appendChild(f);
+ f.getBoundingClientRect();f.style.setProperty('--tx',(r.left+r.width/2-x)+'px');f.style.setProperty('--ty',(r.top+r.height/2-y)+'px');f.classList.add('go');let ok=false;const end=()=>{if(ok)return;ok=true;f.remove();done();};f.addEventListener('transitionend',end,{once:true});setTimeout(end,900);}
+function collectCandy(x,y){candy.visible=false;candyT=-1;candyNext=performance.now()+candyGap();buzz(10);reqEvent('candy');
+ flyToJar(x,y,()=>{save.jar++;let full=false;if(save.jar>=JAR_FULL){save.jar=0;full=true;}addDust(full?1+JAR_FULL:1);drawJar();if(jar){jar.classList.remove('fill-bump','pour');void jar.offsetWidth;jar.classList.add(full?'pour':'fill-bump');}
+  if(full)note(`별가루 병이 가득 찼어요! 반짝 ✦ +${JAR_FULL} 보너스`);});}
 const shooting=new T.Group();shooting.visible=false;foreground.add(shooting);const sHead=new T.Mesh(starGeo(.45,.2,.12),toon('#fff3a6',{emissive:'#ffe066',emissiveIntensity:.6}));shooting.add(sHead);
 const sTrail=new T.Mesh(new T.PlaneGeometry(6,.35),new T.MeshBasicMaterial({map:new T.CanvasTexture((()=>{const c=document.createElement('canvas');c.width=128;c.height=8;const x=c.getContext('2d'),g=x.createLinearGradient(0,0,128,0);g.addColorStop(0,'rgba(255,240,180,0)');g.addColorStop(1,'rgba(255,240,180,.9)');x.fillStyle=g;x.fillRect(0,0,128,8);return c;})()),transparent:true,depthWrite:false,blending:T.AdditiveBlending}));sTrail.position.x=-3.2;shooting.add(sTrail);
 const sHit=new T.Mesh(new T.SphereGeometry(1.6,8,6),new T.MeshBasicMaterial({visible:false}));shooting.add(sHit);shooting.userData.pick='wish';
@@ -345,6 +369,8 @@ function say(id,line){const c=CAST[id]||SPEAK[id];if(!c)return;if(CAST[id]&&!sav
  typing=setInterval(()=>{i+=reduced?txt.length:1;p.textContent=txt.slice(0,i);if(i>=txt.length){clearInterval(typing);bubbleHide=setTimeout(hideBubble,6500);}},24);
  btn.hidden=!line.a&&!line.fn;if(line.fn){btn.textContent=line.label||'좋아!';btn.onclick=e=>{e.stopPropagation();hideBubble();line.fn();};}else if(line.a){btn.textContent=line.a==='journal'?'📓 일기 쓰러 가기':line.a==='destinations'?'🗺 목적지 고르기':line.a==='friends'?'💞 친구들 보기':'열기';btn.onclick=e=>{e.stopPropagation();hideBubble();Game.open(line.a);};}
  bubble.classList.remove('pop');void bubble.offsetWidth;bubble.classList.add('pop');}
+/* bottom of the route caption under the destination title (re-measured twice a second); the bubble keeps clear of it */
+let hdrAt=0,hdrB=0;function headerBottom(now){if(now>hdrAt){hdrAt=now+500;const el=document.getElementById('destinationLabel'),r=el&&!el.hidden&&el.offsetParent?el.getBoundingClientRect():null;hdrB=r&&r.height>0&&r.bottom<S.size.height*.5?r.bottom:0;}return hdrB;}
 function hideBubble(){bubble.hidden=true;bubbleFor=null;clearInterval(typing);}
 bubble.addEventListener('click',()=>{if(seq){seq.next=0;return;}if(!bubbleFor)return;if(bubbleFor==='pengpeng'&&letterT>=0&&!letterDone){deliverLetter();return;}const sp=SPEAK[bubbleFor];if(sp){try{sp.onBubble?.();}catch(e){console.error(e);}return;}talk(bubbleFor,true);});
 function burst(x,y,chars,n=6){for(let i=0;i<n;i++){const s=document.createElement('span');s.className='fx';s.textContent=pick(chars);s.style.left=x+'px';s.style.top=y+'px';s.style.setProperty('--dx',rand(-60,60)+'px');s.style.setProperty('--dy',rand(-120,-50)+'px');s.style.animationDelay=(i*40)+'ms';document.body.appendChild(s);setTimeout(()=>s.remove(),1400);}}
@@ -428,7 +454,7 @@ const PAIRS=[
  {id:'mt-autumn',t:'가을 하늘 관측',w:['momo','tori'],c:k=>k.season==='autumn',l:[[1,'가을 하늘은 맑아서 별 보기 좋대.'],[0,'그럼 페가수스자리의 커다란 사각형을 찾아보자!','hop']]},
  {id:'mt-newyear',t:'새해 첫 노래',w:['momo','tori'],c:k=>k.md==='01-01',l:[[0,'새해 복 많이 받아, 토리!','hop'],[1,'삐빅! 새해 첫 노래 재생! ♪','note'],[0,'올해도 같이 날자!','love']]},
  {id:'mt-fact',t:'데이터 검색',w:['momo','tori'],c:k=>!!k.fact,l:[[1,k=>'데이터 검색! '+k.fact],[0,'우와, 정말? 일기에 적어 둬야지!','surprised']]},
- {id:'mt-candy',t:'별사탕 발견',w:['momo','tori'],c:()=>candies.some(m=>m.visible),l:[[0,'저기 떠다니는 별사탕 봤어?'],[1,'별사탕 하나에 별가루 하나! 눌러 보면 모여.','note']]},
+ {id:'mt-candy',t:'별사탕 발견',w:['momo','tori'],c:()=>candy.visible,l:[[0,'저기 콩알호 옆에 별사탕 하나 왔어!'],[1,'살짝 누르면 별가루 병에 쏙 들어가. 다섯 개면 병이 가득 차!','note']]},
  {id:'mt-wish',t:'별똥별 예보',w:['momo','tori'],c:k=>k.tod!=='night',l:[[1,'별똥별 예보: 곧 지나갈 확률 높음!'],[0,'보이면 꼭 눌러서 소원 빌자!','hop']]},
  {id:'mt-fullmoon',t:'보름달 소문',w:['momo','tori'],c:k=>k.moon.illum>.9,l:[[0,k=>`오늘 지구 하늘엔 ${k.moon.name}${josa(k.moon.name,'이','가')} 떠 있대!`],[1,'보름 무렵엔 옥토끼 손님이 놀러 온다는 소문이 있어.'],[0,'정말? 떡방아 소리 들리나 귀 기울여 볼래!','hop']]},
  {id:'mt-newmoon',t:'달 없는 밤',w:['momo','tori'],c:k=>k.moon.illum<.08,l:[[1,'오늘은 달이 거의 안 보이는 삭 무렵이야.'],[0,'그럼 희미한 별까지 더 잘 보이겠다!','surprised']]},
@@ -461,13 +487,13 @@ function tapPair(id){if(seq)return false;let k;try{k=ctx();}catch(e){return fals
  const fresh=ok.filter(p=>!save.album.includes(p.id));return startPair(pick(fresh.length&&Math.random()<.6?fresh:ok),k);}
 
 /* requests (부탁): one per friend, three at most; progress comes from real play */
-const REQ_INFO={journal:[1,6,'오늘 일기 한 줄 쓰기','📓'],voyage:[1,8,'','🚀'],moon:[1,5,'행성 곁의 위성 하나 눌러 보기','🌙'],codex:[1,6,'관측 도감에 새 기록 남기기','📖'],candy:[3,5,'떠다니는 별사탕 3개 모으기','🍬'],wish:[1,6,'별똥별에 소원 빌기','🌠'],hello:[1,5,'','👋']};
+const REQ_INFO={journal:[1,6,'오늘 일기 한 줄 쓰기','📓'],voyage:[1,8,'','🚀'],moon:[1,5,'행성 곁의 위성 하나 눌러 보기','🌙'],codex:[1,6,'관측 도감에 새 기록 남기기','📖'],candy:[CANDY_NEED,5,`콩알호 곁에 오는 별사탕 ${CANDY_NEED}개 모으기`,'🍬'],wish:[1,6,'별똥별에 소원 빌기','🌠'],hello:[1,5,'','👋']};
 const ASK={
  momo:[['journal','오늘 있었던 일, 일기에 한 줄 써 줄래? 나중에 같이 읽고 싶어!'],['voyage','다음엔 {d}에 가 보고 싶어! 같이 가 줄래?',['moon','mars','saturn','jupiter','vega']],['wish','별똥별이 지나가면 우리 소원도 빌어 줄래?']],
- tori:[['candy','별사탕 3개만 모아 줄래? 노래 칩 연료로 쓸 거야, 삐빅!'],['moon','근처 위성 하나만 눌러 줘! 데이터가 필요해.'],['hello','{n}한테 인사 전해 줄래? 화음 친구거든!','gureum']],
+ tori:[['candy','별사탕 2개만 모아 줄래? 노래 칩 연료로 쓸 거야, 삐빅!'],['moon','근처 위성 하나만 눌러 줘! 데이터가 필요해.'],['hello','{n}한테 인사 전해 줄래? 화음 친구거든!','gureum']],
  pengpeng:[['journal','일기를 쓰면 언젠가 편지가 돼. 오늘 한 줄 부탁해!'],['hello','{n}한테 안부 인사 전해 줄래?','momo'],['voyage','{d}에 배달 갈 편지가 있어. 같이 가 줄래?',['moon','earth','venus']]],
  gureum:[['wish','별똥별을 보면 내 몫까지 소원 빌어 줄래? 부우~'],['voyage','푸른 {d}의 바람을 너도 느껴 봤으면 해.',['neptune','uranus']]],
- mallang:[['candy','젤리 간식 만들게 별사탕 3개만 모아 줘! 말랑~'],['voyage','또 {d}에 놀러 와 줘! 말랑~',['mars']],['hello','{n}한테 말랑 인사 전해 줘!','kongi']],
+ mallang:[['candy','젤리 간식 만들게 별사탕 2개만 모아 줘! 말랑~'],['voyage','또 {d}에 놀러 와 줘! 말랑~',['mars']],['hello','{n}한테 말랑 인사 전해 줘!','kongi']],
  kongi:[['moon','위성 친구들을 눌러 봐! 위성마다 이야기가 있어.'],['codex','관측 도감에 새로운 별을 하나 적어 줄래?'],['voyage','{d}에서 같이 달구경 하자! 깡충!',['moon','jupiter']]]
 };
 const THANKS={momo:'고마워! 역시 너는 최고의 항해 짝꿍이야 💗',tori:'임무 완료 신호 수신! 고마워, 삐빅! 💗',pengpeng:'덕분에 배달이 술술 풀렸어! 고마워!',gureum:'부우~ 고마워. 네 마음이 노래처럼 들려.',mallang:'말랑말랑 고마워! 젤리 포옹~!',kongi:'깡충! 고마워, 다음엔 달떡 두 개 줄게!'};
@@ -487,6 +513,8 @@ function makeReq(who){let k;try{k=ctx();}catch(e){return null;}const opts=[];
 function acceptReq(r){if(!canAsk(r.who))return false;save.req.push(r);save.reqNext=Date.now()+8*60000;persist();note(`${CAST[r.who].name}의 부탁을 받았어요! 친구들 창에서 확인할 수 있어요 📋`);refreshIfOpen();return true;}
 function offerReq(who){const m=makeReq(who);if(!m)return false;say(who,{t:m.text,m:'happy',fn:()=>acceptReq(m.req),label:'📋 좋아, 해 줄게!'});return true;}
 function completeReq(r){r.done=true;r.prog=r.need;const c=CAST[r.who];note(`${c.name}의 부탁을 들어줬어요! 친구들 창에서 고마움을 받아요 💝`);buzz([10,30,10]);refreshIfOpen();}
+/* one wish = +3 ✦, one step on a 'wish' request; both the SpaceFX sky stars and the fallback star above land here */
+function wishReward(x,y){save.wishes++;addDust(3,x,y-20);reqEvent('wish');}
 function reqEvent(kind,arg){let ch=false;for(const r of save.req){if(r.done||r.kind!==kind||(kind==='hello'&&r.arg!==arg))continue;r.prog=Math.min(r.need,r.prog+1);ch=true;if(r.prog>=r.need)completeReq(r);}if(ch){persist();refreshIfOpen();}}
 function wroteSince(t){const st=typeof state!=='undefined'&&state;if(!st)return false;for(const v of [st.current,...(st.history||[]).slice(-3)])if(v&&(v.entries||[]).some(e=>e.at>=t))return true;return false;}
 function pollReq(){if(!save.req.length)return;const now=Date.now();let ch=false;
@@ -524,8 +552,8 @@ function hit(x,y){const r=canvas.getBoundingClientRect();ndc.set((x-r.left)/r.wi
 const fing=new Set();canvas.addEventListener('pointercancel',e=>{fing.delete(e.pointerId);down=null;});addEventListener('blur',()=>{fing.clear();down=null;});
 canvas.addEventListener('pointerdown',e=>{if(e.isPrimary)fing.clear();fing.add(e.pointerId);if(fing.size>1){down=null;return;}down={x:e.clientX,y:e.clientY,t:performance.now()};canvas.classList.remove('pick-hover');});
 canvas.addEventListener('pointerup',e=>{fing.delete(e.pointerId);if(!down||S.isOverview||e.flagHit){down=null;return;}const moved=Math.hypot(e.clientX-down.x,e.clientY-down.y),dt=performance.now()-down.t;down=null;if(moved>7||dt>700)return;const o=hit(e.clientX,e.clientY);if(!o)return;e.flagHit=true;const id=o.userData.pick;
- if(id==='candy'){buzz(10);o.visible=false;o.userData.respawn=performance.now()+rand(15000,30000);burst(e.clientX,e.clientY,['✨','⭐','💫'],5);addDust(1,e.clientX,e.clientY-20);reqEvent('candy');return;}
- if(id==='wish'){if(wished)return;wished=true;buzz([20,40,20]);save.wishes++;burst(e.clientX,e.clientY,['🌠','✨','⭐','💫'],9);addDust(3,e.clientX,e.clientY-20);reqEvent('wish');note(pick(['소원을 빌었어요! 꼭 이루어질 거예요 🌠','별똥별을 잡았어요! 오늘은 좋은 일이 생길 거예요 ✨','반짝! 소원이 하늘에 닿았어요 🌠']));return;}
+ if(id==='candy'){collectCandy(e.clientX,e.clientY);return;}
+ if(id==='wish'){if(wished)return;wished=true;buzz([20,40,20]);burst(e.clientX,e.clientY,['🌠','✨','⭐','💫'],reduced?4:9);wishReward(e.clientX,e.clientY);note(pick(['소원을 빌었어요! 꼭 이루어질 거예요 🌠','별똥별을 잡았어요! 오늘은 좋은 일이 생길 거예요 ✨','반짝! 소원이 하늘에 닿았어요 🌠']));return;}
  if(id==='moonfact'){buzz(12);burst(e.clientX,e.clientY,['🌙','✨'],4);note(`🌙 ${o.userData.name} — ${o.userData.fact}`);reqEvent('moon');return;}
  if(id==='pengpeng'&&letterT>=0&&!letterDone){deliverLetter();return;}
  const xp=XPICK.get(id);if(xp){buzz(15);try{xp.fn(e,o);}catch(err){console.error(err);}return;}
@@ -544,10 +572,10 @@ S.hooks.push((t,s,info)=>{const now=performance.now(),dt=Math.min(100,now-last);
  live('momo',now,dt);momo.userData.anim(t,ST.momo,dt);
  const nar=Math.min(1,camera.aspect/1.2),a=t*.00055;tori.position.set(ship.position.x+Math.cos(a)*2.9*Math.max(.55,nar),ship.position.y+1.1+Math.sin(t*.0019)*.25*A,ship.position.z+Math.sin(a)*1.6);if(ST.tori.react>0)toriSpin=easeInOut(ST.tori.ru)*TAU*2;else toriSpin=0;const tl=faceTarget(ST.tori,.6);tori.rotation.y=Math.atan2(tl.x-tori.position.x,tl.z-tori.position.z)+toriSpin;live('tori',now,dt);tori.userData.anim(t,ST.tori,dt);
  // candies
- for(const m of candies){if(!m.visible){if(now>m.userData.respawn)placeCandy(m);continue;}m.position.y=m.userData.base+Math.sin(t*.0016+m.userData.phase)*.18;m.rotation.z=t*.0012+m.userData.phase;m.rotation.y=Math.sin(t*.001+m.userData.phase)*.6;}
+ stepCandy(t,now,nar);
  // shooting star
- if(shootT<0&&now>shootNext&&!reduced){shootT=0;wished=false;const left=Math.random()<.5;shootFrom.set(left?-26:26,rand(6,11),rand(-28,-12));shootTo.set(left?14:-14,rand(-1,4),shootFrom.z+rand(-4,4));shooting.visible=true;}
- if(shootT>=0){shootT+=dt/2600;const k=Math.min(1,shootT);shooting.position.lerpVectors(shootFrom,shootTo,k);tmp.subVectors(shootTo,shootFrom);shooting.rotation.z=Math.atan2(tmp.y,tmp.x);sHead.rotation.z=t*.01;shooting.scale.setScalar(wished?1.3:1);if(shootT>=1){shootT=-1;shooting.visible=false;shootNext=now+rand(20000,38000);}}
+ if(shootT<0&&now>shootNext){if(window.SpaceFX?.active){shootNext=now+30000;}else{shootT=0;wished=false;const left=Math.random()<.5;shootFrom.set(left?-26:26,rand(6,11),rand(-28,-12));shootTo.set(left?14:-14,rand(-1,4),shootFrom.z+rand(-4,4));shooting.visible=true;}}
+ if(shootT>=0){shootT+=dt/(reduced?4200:2600);const k=Math.min(1,shootT);shooting.position.lerpVectors(shootFrom,shootTo,k);tmp.subVectors(shootTo,shootFrom);shooting.rotation.z=Math.atan2(tmp.y,tmp.x);sHead.rotation.z=t*.01;shooting.scale.setScalar(wished?1.3:1);if(shootT>=1){shootT=-1;shooting.visible=false;shootNext=now+rand(20000,38000);}}
  // whale
  if(whaleT<0&&now>whaleNext){whaleT=0;whaleSang=false;whale.visible=true;whale.userData.dir=Math.random()<.5?1:-1;ST.gureum.next=now+rand(2500,5000);}
  if(whaleT>=0){whaleT+=dt/30000;const d=whale.userData.dir,k=whaleT;whale.position.set(d*(-34+68*k),7.5+Math.sin(k*9)*1.2,-30);whale.rotation.y=d>0?0:Math.PI;live('gureum',now,dt);whale.userData.anim(t,ST.gureum,dt);if(whaleT>=1){whaleT=-1;whale.visible=false;whaleNext=now+rand(80000,130000);}}
@@ -567,7 +595,10 @@ S.hooks.push((t,s,info)=>{const now=performance.now(),dt=Math.min(100,now-last);
  if(pid!=='mars'||D>=420)kongiGuest=false;if(kongiGuest&&kongiGuestEnd&&now>kongiGuestEnd&&!(seq&&seq.opt.guest)){kongiGuest=false;kongiGuestEnd=0;}kongi.visible=(pid!=='mars'||kongiGuest)&&D<420;if(kongi.visible){const o=t*.00018,gx=kongiGuest?10.5:-10.5;kongi.position.copy(planet.position).add(tmp.set((gx+Math.cos(o*3)*1.2)*Math.max(.5,nar),-1.5+Math.sin(o*2)*.6,5));{const kl=faceTarget(ST.kongi,.5);kongi.lookAt(kl.x,kongi.position.y,kl.z);}live('kongi',now,dt);kongi.userData.anim(t,ST.kongi,dt);}
  stepExtras(now);
  // bubble follows its speaker
- if(bubbleFor){const xs=SPEAK[bubbleFor],o=xs?xs.obj:models[bubbleFor],vis=xs?(xs.visible?xs.visible():shown(o)):o.visible&&(bubbleFor!=='pengpeng'||peng.parent);const sp=screenOf(o);if(!vis||!sp.ok){hideBubble();}else{const bw=bubble.offsetWidth,hw=bw/2+10,cx=Math.max(hw,Math.min(S.size.width-hw,sp.x));bubble.style.left=cx+'px';bubble.style.setProperty('--tail',Math.round(Math.max(30,Math.min(bw-30,sp.x-cx+bw/2)))+'px');bubble.style.top=Math.max(bubble.offsetHeight+24,Math.min(S.size.height-10,sp.y-(xs?xs.dy||80:bubbleFor==='gureum'?110:bubbleFor==='momo'?60:70)))+'px';}}
+ if(bubbleFor){const xs=SPEAK[bubbleFor],o=xs?xs.obj:models[bubbleFor],vis=xs?(xs.visible?xs.visible():shown(o)):o.visible&&(bubbleFor!=='pengpeng'||peng.parent);const sp=screenOf(o);if(!vis||!sp.ok){hideBubble();}else{const bw=bubble.offsetWidth,hw=bw/2+10,cx=Math.max(hw,Math.min(S.size.width-hw,sp.x));bubble.style.left=cx+'px';bubble.style.setProperty('--tail',Math.round(Math.max(30,Math.min(bw-30,sp.x-cx+bw/2)))+'px');const bh=bubble.offsetHeight,want=sp.y-(xs?xs.dy||80:bubbleFor==='gureum'?110:bubbleFor==='momo'?60:70),lb=headerBottom(now),minTop=Math.max(bh+24,lb+bh+22);let top,below=false;
+   const wasBelow=bubble.classList.contains('below'),slack=wasBelow?24:56; // a little overlap with the speaker's head is fine; hysteresis stops flip-flopping while it bobs
+   if(want>=minTop)top=Math.min(S.size.height-10,want);else if(want>=minTop-slack)top=minTop;else{const bt=Math.max(lb+22,sp.y+34);if(lb>0&&bt+bh<=S.size.height-10){below=true;top=bt;}else top=minTop;}
+   if(bubble.classList.contains('below')!==below)bubble.classList.toggle('below',below);bubble.style.top=top+'px';}}
 });
 
 /* ---------- cozy nebula backdrop ---------- */
@@ -593,11 +624,11 @@ const BOND=[[0,'처음 만난 사이'],[3,'친한 친구'],[6,'단짝 친구'],[
 const bond=h=>BOND.filter(b=>h>=b[0]).at(-1)[1];
 const MOOD_TEXT={normal:'기분 좋아요',happy:'싱글벙글',surprised:'깜짝!',sleepy:'꾸벅꾸벅 졸려요',love:'두근두근'};
 function render(){if(!portraits)makePortraits();const el=$('friendsBody');if(!el)return;const allItems=ORDER.flatMap(id=>CAST[id].items.map(([iid,icon,label],slot)=>({iid,icon,label,from:id,bday:slot===3})));
- el.innerHTML=`<div class="dust-row"><span>내 별가루</span><b>✦ ${save.stardust}</b><small>별사탕 +1 · 별똥별 +3 · 하루 첫 인사 +2 · 편지 +3 · 고래 노래 +5</small></div>
+ el.innerHTML=`<div class="dust-row"><span>내 별가루</span><b>✦ ${save.stardust}</b><small>별사탕 +1 (별가루 병 5개마다 +5) · 별똥별 +3 · 하루 첫 인사 +2 · 편지 +3 · 고래 노래 +5</small></div>
  <h3>친구들 <small>${ORDER.filter(id=>save.met[id]).length} / ${ORDER.length}</small></h3><div class="friend-grid">${ORDER.map(id=>{const c=CAST[id],met=!!save.met[id],h=heartsOf(id),mood=isNight&&id!=='gureum'?'sleepy':'normal';return `<div class="friend-card ${met?'':'unknown'}" style="--c:${c.color}"><span class="pic"><img class="${met?'':'sil'}" alt="${met?c.name:'아직 만나지 못한 친구'}" src="${portraits?.[id]||''}"></span><b>${met?c.name:'???'}</b><small>${met?c.kind:'어디서 만날 수 있을까?'}</small><div class="hearts" aria-label="친밀도 ${h}/10">${hearts(h)}</div>${met?`<span class="fr-bond">${bond(h)}</span><span class="fr-mood" data-mood="${mood}">${MOOD_TEXT[mood]}</span>`:''}<span class="where">📍 ${c.home}</span>${met&&save.talked[id]===today()?'<span class="done">오늘 인사 완료</span>':''}</div>`;}).join('')}</div>
  <h3>보물 상자 <small>${save.items.length} / ${allItems.length}</small></h3><div class="item-grid">${allItems.map(it=>{const got=save.items.some(i=>i.id===it.iid);return `<div class="item ${got?'':'locked'}" title="${got?it.label+' · '+CAST[it.from].name+'의 선물':it.bday?'친구의 생일에 받을 수 있어요':'친밀도를 올리면 받을 수 있어요'}"><span>${got?it.icon:'?'}</span><small>${got?it.label:'???'}</small></div>`;}).join('')}</div>
  <h3>우주선 페인트 가게 <small id="shopMsg" role="status"></small></h3><div class="shop-grid">${PAINTS.map(([id,label,color,cost])=>{const own=save.owned.includes(id),on=save.paint===id;return `<button class="paint ${on?'on':''}" data-paint="${id}" style="--p:${color}"><i></i><b>${label}</b><small>${on?'칠하는 중':own?'칠하기':`✦ ${cost}`}</small></button>`;}).join('')}</div>
- <p class="footnote">우주선 옆의 모모와 토리를 눌러 말을 걸어 보세요. 친구들은 눌러 주면 저마다 반응하고, 밤(22시~5시)에는 꾸벅꾸벅 졸아요. 떠다니는 별사탕과 별똥별도 누를 수 있어요. 친구들의 기록은 일기와 따로 이 브라우저에 저장돼요.</p>`;
+ <p class="footnote">우주선 옆의 모모와 토리를 눌러 말을 걸어 보세요. 친구들은 눌러 주면 저마다 반응하고, 밤(22시~5시)에는 꾸벅꾸벅 졸아요. 가끔 콩알호 곁에 오는 별사탕과 별똥별도 누를 수 있어요. 친구들의 기록은 일기와 따로 이 브라우저에 저장돼요.</p>`;
  el.querySelectorAll('[data-paint]').forEach(b=>b.onclick=()=>{const p=PAINTS.find(x=>x[0]===b.dataset.paint);if(!p)return;if(!save.owned.includes(p[0])){if(save.stardust<p[3]){$('shopMsg').textContent=`별가루가 ${p[3]-save.stardust}개 더 필요해요 ✦`;return;}save.stardust-=p[3];save.owned.push(p[0]);}save.paint=p[0];applyPaint();persist();render();$('shopMsg').textContent=`콩알호를 ${p[1]}색으로 칠했어요!`;});
  renderExtras(el);}
 /* ---------- v3 panel sections (built with DOM + textContent only) ---------- */
@@ -654,6 +685,9 @@ window.Friends={render,get save(){return save;},talk,cast:CAST,get moods(){const
  hideBubble(id){if(!id||bubbleFor===id)hideBubble();},
  pickable(obj,id,fn){if(obj&&typeof id==='string'&&typeof fn==='function'){obj.userData.pick=id;XPICK.set(id,{obj,fn});}},
  playSeq,calm,get busy(){return!!seq;},get eventActive(){return(letterT>=0&&letterT<1.2&&!letterDone)||(!letterDone&&letterT<0&&performance.now()>letterStart-15000)||whaleT>=0||!!seq;},present:id=>CAST[id]?present(id)&&onScreen(id):speakerOk(id),screenOf:o=>({...screenOf(o)}),burst,note,josa,moonPhase,skyToday,
+ // SpaceFX calls this when a sky shooting star is wished on; returns true after showing its own toast
+ wish(x,y){const ok=Number.isFinite(x)&&Number.isFinite(y);buzz([20,40,20]);wishReward(ok?x:undefined,ok?y:undefined);note(pick(['소원을 빌었어요! 꼭 이루어질 거예요 🌠','별똥별에 소원이 닿았어요 ✨','반짝! 소원이 하늘에 닿았어요 🌠']));return true;},
+ event(kind,arg){if(Object.prototype.hasOwnProperty.call(REQ_INFO,kind)&&kind!=='hello'&&kind!=='voyage')reqEvent(kind,arg);},
  addDust(n,x,y){n=Math.floor(n);if(n>0&&n<1000)addDust(n,x,y);},spendDust(n){n=Math.floor(n);if(!(n>0)||save.stardust<n)return false;save.stardust-=n;persist();return true;},get dust(){return save.stardust;},
  // true when the friends save was unreadable this load (its text was kept as FKEY-corrupt) or could not be kept (writes blocked)
  get recovered(){return recovered||storeBroken;},
@@ -662,5 +696,5 @@ window.Friends={render,get save(){return save;},talk,cast:CAST,get moods(){const
  addSection(fn){if(typeof fn==='function')SECTIONS.push(fn);},addBirthday(b){if(b&&typeof b.id==='string'&&/^\d{2}-\d{2}$/.test(b.md))XBDAY.push(b);},refresh:refreshIfOpen,openSection(key){OPEN.add(key);Game.open('friends');setTimeout(()=>document.querySelector(`#friendsBody details[data-key="${key}"]`)?.scrollIntoView({block:'start',behavior:reduced?'auto':'smooth'}),60);},
  pairs:PAIRS.length};
 // QA only (?qa=3d): force a pair moment / request / birthday party for testing
-if(FKEY.endsWith('-qa'))window.Friends.qa={pair(id){const p=PAIRS.find(x=>x.id===id);if(!p)return false;if(seq)endSeq(false);hideBubble();lastSay=0;startPair(p,ctx());return true;},offer:id=>{save.reqNext=0;return offerReq(id);},ask:()=>{save.reqNext=0;return askAround();},party:id=>{if(seq)endSeq(false);hideBubble();celebrate(id);return true;},levelUp:id=>levelUp(id,heartsOf(id)),get seq(){return seq?{i:seq.i,n:seq.list.length}:null;},eligible(){return eligiblePairs(ctx()).map(p=>p.id);}};
+if(FKEY.endsWith('-qa'))window.Friends.qa={pair(id){const p=PAIRS.find(x=>x.id===id);if(!p)return false;if(seq)endSeq(false);hideBubble();lastSay=0;startPair(p,ctx());return true;},offer:id=>{save.reqNext=0;return offerReq(id);},ask:()=>{save.reqNext=0;return askAround();},party:id=>{if(seq)endSeq(false);hideBubble();celebrate(id);return true;},levelUp:id=>levelUp(id,heartsOf(id)),candy(){if(candyT<0)spawnCandy(performance.now()-6000);const sp=screenOf(candy);return{visible:candy.visible,x:sp.x,y:sp.y,ok:sp.ok,jar:save.jar,dust:save.stardust};},get seq(){return seq?{i:seq.i,n:seq.list.length}:null;},eligible(){return eligiblePairs(ctx()).map(p=>p.id);}};
 })();

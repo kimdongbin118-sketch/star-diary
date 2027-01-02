@@ -26,3 +26,29 @@
 /* while a fact card is open, a friend's speech bubble quietly steps aside (it comes back when the card closes) */
 .bubble{transition:opacity .2s ease,visibility .2s}
 body.ds-card-open .bubble{opacity:0;visibility:hidden;pointer-events:none}
+
+/* constellation label lit by focus / story card */
+.ds-con-label.lit{color:#fff3c4;opacity:1;font-size:12px}
+
+/* constellation story card (tap a stick figure) — same pastel paper look, scrolls inside */
+.ds-story{position:fixed;z-index:15;left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px,calc(100vw - 24px));max-height:min(74dvh,640px);display:flex;flex-direction:column;background:var(--paper,#fffaf0);color:var(--ink,#5b4636);border:4px solid #fff;border-top:8px solid #cdbdff;border-radius:22px;padding:12px 6px 10px 16px;box-shadow:0 5px 0 var(--shadow,#d9c3a8),0 14px 34px #0006;animation:dsStory .32s cubic-bezier(.3,1.6,.5,1);outline:none}
+.ds-story[hidden]{display:none}
+.ds-story-title{display:block;font-size:17px;padding-right:34px;line-height:1.35;word-break:keep-all}
+.ds-story-sub{display:block;color:var(--ink2,#8a7260);font-size:12px;margin:2px 0 6px}
+.ds-story-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding-right:10px}
+.ds-story-sec{margin:0 0 8px;padding:7px 11px;background:#fff;border-radius:14px;border:2px solid #f1e6d4}
+.ds-story-sec h4{margin:0 0 2px;font-weight:400;font-size:12.5px;color:#8f74d6}
+.ds-story-sec p{margin:0;font-size:13.5px;line-height:1.6;word-break:keep-all;overflow-wrap:anywhere}
+.ds-story-leg{margin:4px 0 0;border-top:1.5px dotted #eadcc6;padding-top:4px}
+.ds-story-leg summary{cursor:pointer;font-size:13.5px;list-style-position:outside}
+.ds-story-leg summary small{margin-left:6px;font-size:11px;color:var(--ink2,#8a7260)}
+.ds-story-leg p{margin:4px 0 2px}
+.ds-story-foot{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 10px 0 0}
+.ds-story-rec{font-size:14px;padding:6px 14px;min-height:0;background:#f1ebff;border:2.5px solid #5b4636;border-radius:999px;box-shadow:0 3px 0 #5b4636;color:var(--ink,#5b4636);cursor:pointer}
+.ds-story-rec:active{transform:translateY(2px);box-shadow:0 1px 0 #5b4636}
+.ds-story-rec:focus-visible,.ds-story-leg summary:focus-visible{outline:3px solid #7b6ad6;outline-offset:2px}
+.ds-story-note{font-size:12px;color:#8a5a6b}
+.ds-story-note:empty{display:none}
+@keyframes dsStory{from{opacity:0;transform:translate(-50%,-46%) scale(.94)}}
+@media (max-width:640px){.ds-story{top:auto;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);max-height:62dvh}@keyframes dsStory{from{opacity:0;transform:translate(-50%,12px)}}}
+@media (prefers-reduced-motion: reduce){.ds-story{animation:none}}

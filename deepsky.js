@@ -2,10 +2,17 @@
    CONTRACT — window.DeepSky = {
      objects            : [{id,kind:'deepsky'|'star',type,nameKo,emoji,typeKo,constellationKo,distLy,mag,factKo,...}]
      focus(id) -> bool  : highlights the object for 6 s (pulsing ring + edge pointer when off screen)
-     setConstellations(v): true = always show lines, false = never, null = auto (only while the route map is open)
+     setConstellations(v): true = always bright lines + names, false = never, null = auto (very faint in flight,
+                          brighter when zoomed in or on the route map; names only then)
      open(id) -> bool   : shows the fact card for an object (centre of screen)
      hitTest(x,y,touch) -> bool : would a tap at client (x,y) open a card (taps with e.flagHit/e.sfxHit never do)
+     constellations     : [{id,nameKo}] stick figures drawn (SPACE_LORE.constellations, else DEEP_SKY.constellationLines)
+     focusConstellation(id) -> bool : lights the figure for 6 s (+ edge pointer when off screen)
+     openConstellation(id) -> bool  : shows its story card (myth, history, eastern sky, stars, linked legends, 📖 record button)
    }
+   Tapping near a figure's line or star opens its story card (in plain flight only a tap right on one of its stars); a deep-sky object / named star wins when it is the nearer hit,
+   and the planet, moons and ship in front block a figure tap. Recording uses Codex.discover({cat:'lore',id:'const-<id>'})
+   (cat 'event' if the codex has no 'lore' category) and Codex.lore.touch(<id>) for the linked legends.
    Positions: J2000 RA/Dec -> equatorial unit vector -> ecliptic (obliquity 23.43928°, Astro.eqToEcl)
    -> scene axes (x, z, -y), the same mapping scene.js uses for the HYG star field. The holder group follows
    the star field's rotation (derived from two far catalogue stars), so every object sits on the real sky.
@@ -128,14 +135,29 @@ const objMat=new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{a
  fragmentShader:'uniform sampler2D atlas;uniform float opacity;varying float vCell,vAlpha,vAng;varying vec3 vTint;void main(){vec2 p=gl_PointCoord-0.5;float c=cos(vAng),s=sin(vAng);p=mat2(c,-s,s,c)*p;if(dot(p,p)>0.25)discard;vec2 uv=p+0.5;float col=mod(vCell,4.0),row=floor(vCell/4.0+0.01);vec4 t=texture2D(atlas,vec2((col+uv.x)/4.0,1.0-(row+uv.y)/4.0));t.rgb*=vTint;t.a*=vAlpha*opacity;if(t.a<0.01)discard;gl_FragColor=t;}'});
 const points=new T.Points(geo,objMat);points.renderOrder=1;points.frustumCulled=false;holder.add(points);
 
-/* ---------- Constellations (faint dotted lines + tiny labels, map only by default) ---------- */
-const conPos=[],cons=[];
-for(const c of D.constellationLines||[]){const cen=new T.Vector3();let n=0;for(const seg of c.lines||[]){if(!Array.isArray(seg)||seg.length<2)continue;for(const q of seg){const v=dirOf(q[0],q[1]).multiplyScalar(R_OBJ*.995);conPos.push(v.x,v.y,v.z);cen.add(v);n++;}}
- if(n){cen.divideScalar(n).setLength(R_OBJ*.995);const el=document.createElement('div');el.className='ds-con-label';el.textContent=c.nameKo||c.id||'';el.hidden=true;document.body.appendChild(el);cons.push({el,cen,world:new T.Vector3(),shown:false});}}
-const conGeo=new T.BufferGeometry();conGeo.setAttribute('position',new T.BufferAttribute(new Float32Array(conPos),3));
-const conMat=new T.LineDashedMaterial({color:'#cfc4ff',dashSize:9,gapSize:11,transparent:true,opacity:0,depthWrite:false});
-const conLines=new T.LineSegments(conGeo,conMat);conLines.computeLineDistances();conLines.visible=false;conLines.renderOrder=0;conLines.frustumCulled=false;holder.add(conLines);
-let conMode=null,conFade=0;
+/* ---------- Constellations: thin pastel stick figures far away on the sky sphere ----------
+   Same RA/Dec -> scene mapping and holder as the objects, so the figures sit on the real stars. One LineSegments
+   (all figures) + one highlight LineSegments that shares the position buffer (drawRange = one figure) + tiny star dots. */
+const R_CON=R_OBJ*.995,LORE=window.SPACE_LORE&&Array.isArray(window.SPACE_LORE.constellations)&&window.SPACE_LORE.constellations.length?window.SPACE_LORE.constellations:null;
+const okRD=q=>Array.isArray(q)&&Number.isFinite(q[0])&&Number.isFinite(q[1])&&Math.abs(q[1])<=90;
+const conPos=[],nodePos=[],nodeSeen=new Set(),cons=[];
+for(const c of (LORE||D.constellationLines||[])){if(!c||typeof c.id!=='string')continue;const start=conPos.length/3,cen=new T.Vector3();let n=0;
+ for(const seg of c.lines||[]){if(!Array.isArray(seg)||seg.length<2||!okRD(seg[0])||!okRD(seg[1]))continue;
+  for(const q of [seg[0],seg[1]]){const v=dirOf(q[0],q[1]).multiplyScalar(R_CON);conPos.push(v.x,v.y,v.z);cen.add(v);n++;const k=q[0].toFixed(2)+','+q[1].toFixed(2);if(!nodeSeen.has(k)){nodeSeen.add(k);nodePos.push(v.x,v.y,v.z);}}}
+ if(n){cen.divideScalar(n).setLength(R_CON);const name=String(c.nameKo||c.id),el=document.createElement('div');el.className='ds-con-label';el.textContent=name.replace(/\s*\(.*?\)\s*/g,'');el.hidden=true;document.body.appendChild(el);
+  cons.push({id:c.id,nameKo:name,data:c,start,count:n,el,cen,world:new T.Vector3(),shown:false,want:false,lx:0,ly:0,vis:0,lw:el.textContent.length*11+8});}}
+const conArr=new Float32Array(conPos),conAttr=new T.BufferAttribute(conArr,3);
+const conGeo=new T.BufferGeometry();conGeo.setAttribute('position',conAttr);
+const conMat=new T.LineBasicMaterial({color:'#d8ccff',transparent:true,opacity:0,depthWrite:false});
+const conLines=new T.LineSegments(conGeo,conMat);conLines.visible=false;conLines.renderOrder=0;conLines.frustumCulled=false;holder.add(conLines);
+const hlGeo=new T.BufferGeometry();hlGeo.setAttribute('position',conAttr);hlGeo.setDrawRange(0,0);
+const hlMat=new T.LineBasicMaterial({color:'#fff0b8',transparent:true,opacity:0,depthWrite:false});
+const hlLines=new T.LineSegments(hlGeo,hlMat);hlLines.visible=false;hlLines.renderOrder=2;hlLines.frustumCulled=false;holder.add(hlLines);
+const dotTex=(()=>{const c=document.createElement('canvas');c.width=c.height=32;const g=c.getContext('2d'),gr=g.createRadialGradient(16,16,0,16,16,16);gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.35,'rgba(240,232,255,.85)');gr.addColorStop(1,'rgba(220,210,255,0)');g.fillStyle=gr;g.fillRect(0,0,32,32);return new T.CanvasTexture(c);})();
+const nodeGeo=new T.BufferGeometry();nodeGeo.setAttribute('position',new T.BufferAttribute(new Float32Array(nodePos),3));
+const nodeMat=new T.PointsMaterial({map:dotTex,color:'#efe6ff',size:6,sizeAttenuation:false,transparent:true,opacity:0,depthWrite:false});
+const nodes=new T.Points(nodeGeo,nodeMat);nodes.visible=false;nodes.renderOrder=0;nodes.frustumCulled=false;holder.add(nodes);
+let conMode=null,conFade=0,labFade=0,conHl=-1,conHlUntil=0;
 
 /* ---------- Focus ring + edge pointer ---------- */
 const ringTex=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');g.lineWidth=7;g.strokeStyle='rgba(59,43,79,.55)';g.beginPath();g.arc(64,64,50,0,7);g.stroke();g.lineWidth=4;g.strokeStyle='#ffe58a';g.setLineDash([14,9]);g.beginPath();g.arc(64,64,50,0,7);g.stroke();return new T.CanvasTexture(c);})();
@@ -143,7 +165,7 @@ const ringGeo=new T.BufferGeometry();ringGeo.setAttribute('position',new T.Buffe
 const ringMat=new T.PointsMaterial({map:ringTex,size:64,sizeAttenuation:false,transparent:true,depthTest:false,depthWrite:false});
 const ring=new T.Points(ringGeo,ringMat);ring.visible=false;ring.renderOrder=3;ring.frustumCulled=false;holder.add(ring);
 const pointer=document.createElement('div');pointer.className='ds-pointer';pointer.hidden=true;const pArrow=document.createElement('span');pArrow.className='ds-pointer-arrow';pArrow.setAttribute('aria-hidden','true');const pText=document.createElement('span');pointer.append(pArrow,pText);document.body.appendChild(pointer);
-let focusIdx=-1,focusUntil=0,pointerW=180,pointerH=34;
+let focusIdx=-1,focusUntil=0,pointerW=180,pointerH=34,conPoint=false;
 
 /* ---------- Fact card ---------- */
 const card=document.createElement('div');card.className='ds-card';card.hidden=true;card.setAttribute('role','dialog');card.setAttribute('aria-label','천체 이야기');
@@ -152,7 +174,7 @@ const cTitle=document.createElement('b'),cSub=document.createElement('small'),cR
 cRows.className='ds-rows';cNote.className='ds-note';cArt.className='ds-art';
 card.append(cClose,cTitle,cSub,cRows,cFact,cArt,cNote);document.body.appendChild(card);
 let shownId='';
-function closeCard(){card.hidden=true;document.body.classList.remove('ds-card-open');}
+function closeCard(){card.hidden=true;if(!story||story.root.hidden)document.body.classList.remove('ds-card-open');}
 /* visible HUD/label boxes the card and the edge pointer should stay clear of (cached briefly: tags move every frame) */
 function visRect(e){if(!e||e.hidden||!e.isConnected)return null;const st=getComputedStyle(e);if(st.display==='none'||st.visibility==='hidden'||+st.opacity<.05)return null;const r=e.getBoundingClientRect();return r.width>0&&r.height>0?r:null;}
 function hudRects(){const out=[];for(const e of document.querySelectorAll('.hud,#toast')){const r=visRect(e);if(r)out.push(r);}return out;}
@@ -165,7 +187,7 @@ let cardClosedAt=0;
 document.addEventListener('pointerdown',e=>{if(!card.hidden&&!(e.target&&e.target.closest&&e.target.closest('.ds-card'))){cardClosedAt=performance.now();closeCard();}},true);
 function row(k,v){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;cRows.append(dt,dd);}
 function magText(o){if(o.mag==null)return o.type==='blackhole'?'눈에는 안 보여요':'—';const m=(Math.round(o.mag*100)/100).toString();return o.magRange?`${o.magRange}등급 (변해요)`:`${m}등급`;}
-function showCard(i,x,y){const o=objects[i];if(!o)return;shownId=o.id;
+function showCard(i,x,y){const o=objects[i];if(!o)return;closeStory();shownId=o.id;
  const fact=o.factKo||FALLBACK[o.type]||'';
  /* quiet: the card itself says it was recorded, so no extra top toast (Codex honours {quiet:true}) */
  const src=o.kind==='star'?'HYG v4.1 · Wikipedia':/^M\d+$/i.test(o.id)?'Wikipedia (CC BY-SA 4.0) · 메시에 목록':'Wikipedia (CC BY-SA 4.0)';
@@ -177,6 +199,7 @@ function showCard(i,x,y){const o=objects[i];if(!o)return;shownId=o.id;
  cFact.textContent=fact;cFact.hidden=!fact;
  cArt.textContent=o.type==='blackhole'?'🎨 그림은 상상도예요. 위치는 실제(J2000)':o.id==='PILLARS'?'🎨 그림은 연출 · 위치는 M16 중심 근처(근사)':o.kind==='star'?'📍 실제 별 위치에 둥근 빛 고리를 그렸어요':'🎨 모양은 귀여운 연출 · 위치는 실제 하늘(J2000)';
  cNote.textContent=isNew?(total>0&&total%10===0?`📖 도감에 새로 기록! · 도감 ${total}칸 달성 도장 쾅 🏅`:'📖 도감에 새로 기록했어요!'):'📖 도감에 기록됨';
+ const tales=loreTouch(OBJ_LINK[o.id]||o.id);if(tales)cNote.textContent+=` · 📜 이야기 ${tales}편도 찾아왔어요`;
  /* a friend's speech bubble steps aside (not dismissed) while the card is open, so two cards never stack */
  document.body.classList.add('ds-card-open');
  card.style.width='';card.hidden=false;let w=card.offsetWidth,h=card.offsetHeight;
@@ -188,26 +211,82 @@ function showCard(i,x,y){const o=objects[i];if(!o)return;shownId=o.id;
  if(safeR-safeL<w){safeL=8;safeR=innerWidth-8;}
  card.style.left=Math.max(safeL,Math.min(safeR-w,cx-w/2))+'px';card.style.top=Math.max(8,Math.min(innerHeight-h-8,cy-h-16))+'px';}
 
+/* ---------- Constellation story card ---------- */
+const OBJ_LINK={SGRA:'MilkyWay'},CON_LINK={Cyg:'MilkyWay',Sgr:'MilkyWay'};// a figure / object in the Milky Way also opens its legends
+function loreTouch(link){let n=0;try{const L=window.Codex&&window.Codex.lore;if(L&&typeof L.touch==='function'&&link)n=(L.touch(link)||[]).length;}catch(err){console.error(err);}return n;}
+const loreCat=()=>{try{return window.Codex&&Array.isArray(window.Codex.CATS)&&window.Codex.CATS.includes('lore')?'lore':'event';}catch(_){return 'event';}};
+const mk=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
+let story=null,storyCon=-1,storyClosedAt=0;
+function buildStory(){story={root:mk('div','ds-story')};const r=story.root;r.hidden=true;r.setAttribute('role','dialog');r.setAttribute('aria-labelledby','dsStoryTitle');r.tabIndex=-1;
+ story.close=mk('button','ds-close','×');story.close.type='button';story.close.setAttribute('aria-label','닫기');story.close.addEventListener('click',closeStory);
+ story.title=mk('b','ds-story-title');story.title.id='dsStoryTitle';story.sub=mk('small','ds-story-sub');story.body=mk('div','ds-story-body');
+ story.foot=mk('div','ds-story-foot');story.rec=mk('button','ds-story-rec');story.rec.type='button';story.note=mk('span','ds-story-note');story.foot.append(story.rec,story.note);
+ story.rec.addEventListener('click',recordStory);
+ r.append(story.close,story.title,story.sub,story.body,story.foot);document.body.appendChild(r);}
+function closeStory(){if(!story||story.root.hidden)return;story.root.hidden=true;storyCon=-1;if(card.hidden)document.body.classList.remove('ds-card-open');}
+function sec(label,text){if(typeof text!=='string'||!text)return;const d=mk('section','ds-story-sec');d.append(mk('h4',null,label),mk('p',null,text));story.body.append(d);}
+/* '겨울' / '봄~여름' -> '겨울 별자리'; a sentence such as '한국에서는 거의 안 보여요 (…)' or '사계절 (북쪽 하늘)' stays as written */
+const seasonLabel=s=>typeof s!=='string'||!s?'':/^(봄|여름|가을|겨울)(~(봄|여름|가을|겨울))?$/.test(s.trim())?`${s.trim()} 별자리`:s;
+const SEASON_EMO=s=>/^봄/.test(s)?'🌸':/^여름/.test(s)?'🌻':/^가을/.test(s)?'🍁':/^겨울/.test(s)?'❄️':'⭐';
+function recState(){const c=cons[storyCon];if(!c)return;let has=false;try{has=!!window.Codex?.has?.(loreCat(),'const-'+c.id);}catch(_){}
+ story.rec.dataset.done=has?'1':'';story.rec.textContent=has?'📖 도감에서 보기':'📖 도감에 기록';story.rec.setAttribute('aria-label',has?'관측 도감의 이야기 탭 열기':`${c.nameKo}를 도감에 기록`);}
+function recordStory(){const c=cons[storyCon];if(!c)return;const C=window.Codex;if(!C||typeof C.discover!=='function'){story.note.textContent='도감을 열 수 없어요';return;}
+ if(story.rec.dataset.done){closeStory();try{C.open(loreCat());}catch(err){console.error(err);}return;}
+ const d=c.data,cat=loreCat();let isNew=false;
+ try{isNew=!!C.discover({cat,id:'const-'+c.id,name:c.nameKo,emoji:SEASON_EMO(String(d.season||'')),fact:String(d.myth||d.findKo||'').slice(0,400),source:'별 사이의 일기 이야기 수첩 · 신화는 공공 영역',detail:[d.nameLatin,d.season].filter(x=>typeof x==='string'&&x).join(' · ')},{quiet:true});}catch(err){console.error(err);}
+ const n=loreTouch(c.id)+loreTouch(CON_LINK[c.id]);let total=0;try{total=C.list?.().length||0;}catch(_){}
+ story.note.textContent=(isNew?(total>0&&total%10===0?`기록했어요! 도감 ${total}칸 도장 쾅 🏅`:'기록했어요!'):'이미 기록돼 있어요')+(n?` · 📜 이야기 ${n}편도`:'');recState();}
+function showStory(ci){const c=cons[ci];if(!c)return;if(!story)buildStory();closeCard();storyCon=ci;const d=c.data||{};
+ story.title.textContent=`${SEASON_EMO(String(d.season||''))} ${c.nameKo}`;story.sub.textContent=[d.nameLatin,seasonLabel(d.season)].filter(x=>typeof x==='string'&&x).join(' · ');
+ story.body.textContent='';sec('🌟 신화',d.myth);sec('📜 역사',d.history);sec('🏮 동양의 하늘에서는',d.eastern);
+ if(Array.isArray(d.stars))sec('✨ 밝은 별',d.stars.filter(x=>typeof x==='string').join(' · '));sec('🧭 찾는 법',d.findKo);
+ let legs=[];try{legs=window.Codex?.lore?.legendsFor?.(c.id)||[];}catch(_){}if(!legs.length&&Array.isArray(window.SPACE_LORE?.legends))legs=window.SPACE_LORE.legends.filter(l=>l&&l.linkTo===c.id);
+ if(legs.length){const s2=mk('section','ds-story-sec');s2.append(mk('h4',null,'📖 이어진 이야기'));for(const l of legs){if(!l||typeof l.titleKo!=='string')continue;const det=mk('details','ds-story-leg'),sm=mk('summary',null,`📜 ${l.titleKo}`);if(typeof l.region==='string')sm.append(mk('small',null,l.region));det.append(sm,mk('p',null,String(l.textKo||'')));s2.append(det);}story.body.append(s2);}
+ if(!story.body.childElementCount)sec('✨','옛사람들이 별을 이어 그린 그림이에요.');
+ story.note.textContent='';recState();
+ document.body.classList.add('ds-card-open');story.root.hidden=false;story.body.scrollTop=0;try{story.root.focus({preventScroll:true});}catch(_){}
+ conHl=ci;conHlUntil=performance.now()+4000;hlGeo.setDrawRange(c.start,c.count);}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&story&&!story.root.hidden)closeStory();});
+document.addEventListener('pointerdown',e=>{if(story&&!story.root.hidden&&!(e.target&&e.target.closest&&e.target.closest('.ds-story'))){storyClosedAt=performance.now();closeStory();}},true);
+
 /* ---------- Picking ---------- */
 const _p=new T.Vector3(),_q=new T.Vector3();
 function alphaOf(i){if(i===focusIdx&&performance.now()<focusUntil)return 1;const t=aTier[i];return t<.5?1:t<1.5?objMat.uniforms.extra.value:0;}
-function screenOf(i,out){const cam=S.camera;_p.copy(objects[i].local).applyMatrix4(holder.matrixWorld);_q.copy(_p).applyMatrix4(cam.matrixWorldInverse);if(_q.z>=0)return false;_p.project(cam);if(_p.z>1)return false;out.x=(_p.x+1)/2;out.y=(1-_p.y)/2;return true;}
+function screenOf(i,out){return screenLocal(objects[i].local,out);}
+function screenLocal(v,out){const cam=S.camera;_p.copy(v).applyMatrix4(holder.matrixWorld);_q.copy(_p).applyMatrix4(cam.matrixWorldInverse);if(_q.z>=0)return false;_p.project(cam);if(_p.z>1)return false;out.x=(_p.x+1)/2;out.y=(1-_p.y)/2;return true;}
 const _s={x:0,y:0};
 function pick(cx,cy,touch){const r=S.canvas.getBoundingClientRect(),base=touch?22:14,fs=objMat.uniforms.fovScale.value,hits=[];
  for(let i=0;i<N;i++){if(alphaOf(i)<.35||!screenOf(i,_s))continue;const dx=r.left+_s.x*r.width-cx,dy=r.top+_s.y*r.height-cy,d=Math.hypot(dx,dy),lim=Math.max(base,objects[i].size*fs*.5);if(d<lim)hits.push([d,i]);}
  hits.sort((a,b)=>a[0]-b[0]);if(!hits.length)return -1;
- if(hits.length>1&&objects[hits[0][1]].id===shownId&&cardWasOpen)return hits[1][1]; /* tap again: next object in the same spot (e.g. M16 → 창조의 기둥) */
- return hits[0][1];}
+ if(hits.length>1&&objects[hits[0][1]].id===shownId&&cardWasOpen){pickD=hits[1][0];return hits[1][1];} /* tap again: next object in the same spot (e.g. M16 → 창조의 기둥) */
+ pickD=hits[0][0];return hits[0][1];}
+let pickD=Infinity;
+/* constellation under a tap: nearest line (or its star) in screen pixels; skipped while the figures are hidden */
+const _sa={x:0,y:0},_sb={x:0,y:0},_ray=new T.Raycaster(),_ndc=new T.Vector2();
+function projLocal(arr,k,out,r){const cam=S.camera;_p.fromArray(arr,k*3).applyMatrix4(holder.matrixWorld);_q.copy(_p).applyMatrix4(cam.matrixWorldInverse);if(_q.z>=0)return false;_p.project(cam);if(_p.z>1)return false;out.x=r.left+(_p.x+1)/2*r.width;out.y=r.top+(1-_p.y)/2*r.height;return true;}
+function segD(px,py,a,b){const vx=b.x-a.x,vy=b.y-a.y,L=vx*vx+vy*vy;let t=L>0?((px-a.x)*vx+(py-a.y)*vy)/L:0;t=Math.max(0,Math.min(1,t));return Math.hypot(a.x+vx*t-px,a.y+vy*t-py);}
+function blockedAt(cx,cy,r){if(S.isOverview)return false;const list=[S.planet,S.ship,S.departureEarth,...(S.moons||[])].filter(o=>o&&o.visible);if(!list.length)return false;
+ _ndc.set((cx-r.left)/r.width*2-1,-(cy-r.top)/r.height*2+1);_ray.setFromCamera(_ndc,S.camera);try{return _ray.intersectObjects(list,true).length>0;}catch(_){return false;}}
+/* near (zoomed in, route map, or forced on): the whole line is tappable. In plain flight the figures are only a faint
+   backdrop, so just a tap right on one of their stars (8 px touch / 6 px mouse) opens a story; open-sky taps stay quiet. */
+function pickCon(cx,cy,touch){if(!cons.length||conMode===false||conMat.opacity<.03)return -1;const r=S.canvas.getBoundingClientRect();
+ const near=conMode===true||!!S.isOverview||(S.camera.fov||43)<36;let best=near?(touch?16:9):(touch?8:6),bi=-1;
+ for(let ci=0;ci<cons.length;ci++){const c=cons[ci];for(let k=c.start;k<c.start+c.count;k+=2){const a=projLocal(conArr,k,_sa,r),b=projLocal(conArr,k+1,_sb,r);if(!a||!b)continue;
+  const d=near?Math.min(segD(cx,cy,_sa,_sb),Math.hypot(_sa.x-cx,_sa.y-cy)*.8,Math.hypot(_sb.x-cx,_sb.y-cy)*.8):Math.min(Math.hypot(_sa.x-cx,_sa.y-cy),Math.hypot(_sb.x-cx,_sb.y-cy));if(d<best){best=d;bi=ci;}}}
+ if(bi<0||blockedAt(cx,cy,r))return -1;pickD=best;return bi;}
+/* nearest wins: {obj:i} or {con:i} or null */
+function pickAny(cx,cy,touch){const oi=pick(cx,cy,touch),od=oi>=0?pickD:Infinity,ci=pickCon(cx,cy,touch),cd=ci>=0?pickD:Infinity;
+ if(ci>=0&&cd*1.6+3<od)return{con:ci};if(oi>=0)return{obj:oi};return null;}
 let down=null,cardWasOpen=false;
 S.canvas.addEventListener('pointerdown',e=>{cardWasOpen=!card.hidden||performance.now()-cardClosedAt<50;
- if(!e.isPrimary||S.canvas.classList.contains('scrubbing')){down=null;return;}down={x:e.clientX,y:e.clientY,t:performance.now(),id:e.pointerId,n:0};});
+ if(!e.isPrimary||S.canvas.classList.contains('scrubbing')||performance.now()-storyClosedAt<50){down=null;return;}down={x:e.clientX,y:e.clientY,t:performance.now(),id:e.pointerId,n:0};});
 S.canvas.addEventListener('pointermove',e=>{if(down&&e.pointerId!==down.id)down=null;});
 S.canvas.addEventListener('pointercancel',()=>{down=null;});
 S.canvas.addEventListener('pointerup',e=>{const d=down;down=null;if(!d||d.id!==e.pointerId||(e.pointerType==='mouse'&&e.button!==0))return;
  if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>7||performance.now()-d.t>700||e.flagHit||e.sfxHit)return;
- const i=pick(e.clientX,e.clientY,e.pointerType!=='mouse');if(i<0)return;
+ const h=pickAny(e.clientX,e.clientY,e.pointerType!=='mouse');if(!h)return;
  /* let foreground modules (flags, friends, visitors) win: decide after every listener of this event ran */
- const x=e.clientX,y=e.clientY;setTimeout(()=>{if(e.flagHit||e.sfxHit)return;e.flagHit=true;showCard(i,x,y);},0);});
+ const x=e.clientX,y=e.clientY;setTimeout(()=>{if(e.flagHit||e.sfxHit)return;e.flagHit=true;if(h.con!=null)showStory(h.con);else showCard(h.obj,x,y);},0);});
 
 /* ---------- Per-frame hook (no allocations) ---------- */
 function syncSky(){if(!skyObj||!refA1||!refA2)return;const pa=skyObj.geometry.attributes.position;if(pa.version===skyVer)return;
@@ -217,24 +296,63 @@ function syncSky(){if(!skyObj||!refA1||!refA2)return;const pa=skyObj.geometry.at
   _v.normalize().applyQuaternion(skyRotInv).multiplyScalar(R_OBJ);if(_v.distanceToSquared(o.local)>1e-4){o.local.copy(_v);pos[k*3]=_v.x;pos[k*3+1]=_v.y;pos[k*3+2]=_v.z;changed=true;}}
  if(changed)geo.attributes.position.needsUpdate=true;}
 let frameRect=null;
-function place(el,world,dy){const cam=S.camera;_w.copy(world).applyMatrix4(cam.matrixWorldInverse);if(_w.z>=0)return false;_w.copy(world).project(cam);if(_w.z>1||Math.abs(_w.x)>1.05||Math.abs(_w.y)>1.05)return false;
- const r=frameRect;el.style.transform=`translate(${Math.round(r.left+(_w.x+1)/2*r.width)}px,${Math.round(r.top+(1-_w.y)/2*r.height+dy)}px) translate(-50%,-50%)`;return true;}
+/* Constellation names: one small label per figure. Anchor = the centroid when it is well inside the view, otherwise the
+   figure's on-screen star nearest to it (so a half-visible figure on a portrait phone still gets its name), clamped inside
+   the frame. Only the figures with the most stars in view get a name (calm screen), and a name never sits on a visible
+   HUD part (title, pills, buttons, panels), a planet tag, a speech bubble or another name: it nudges down/up, else hides. */
+const LAB_MAX=4,LAB_H=16,_n=new T.Vector3(),_lxy={x:0,y:0},_labOrder=[],_labBoxes=[];
+let labScratch=new Float32Array(64),labObs=null,labObsAt=0;
+function solidBox(e,st){if(!e.children.length)return true;if(st.backgroundImage!=='none'||!/^(transparent|rgba\(0, 0, 0, 0\))$/.test(st.backgroundColor))return true;if(st.borderStyle!=='none'&&parseFloat(st.borderWidth)>0)return true;
+ for(const n of e.childNodes)if(n.nodeType===3&&n.textContent.trim())return true;return false;}
+function labelObstacles(now){if(labObs&&now-labObsAt<300)return labObs;labObsAt=now;labObs=[];
+ const walk=(e,d)=>{const r=visRect(e);if(!r)return;if(d>=4||solidBox(e,getComputedStyle(e))){labObs.push(r);return;}for(const ch of e.children)walk(ch,d+1);};
+ for(const e of document.querySelectorAll('.hud,.explorer,#toast,.target-tag,.bubble,.ds-pointer,.flag-card'))walk(e,0);return labObs;}
+function ndcOf(x,y,z,out){_n.set(x,y,z).applyMatrix4(holder.matrixWorld);_w.copy(_n).applyMatrix4(S.camera.matrixWorldInverse);if(_w.z>=0)return false;_n.project(S.camera);if(_n.z>1)return false;out.x=_n.x;out.y=_n.y;return true;}
+function anchorCon(c){
+ const cOn=ndcOf(c.cen.x,c.cen.y,c.cen.z,_lxy),cx=_lxy.x,cy=_lxy.y;
+ if(labScratch.length<c.count*2)labScratch=new Float32Array(c.count*2);
+ let vis=0,sx=0,sy=0;for(let k=c.start;k<c.start+c.count;k++){if(!ndcOf(conArr[k*3],conArr[k*3+1],conArr[k*3+2],_lxy)||Math.abs(_lxy.x)>1||Math.abs(_lxy.y)>1)continue;labScratch[vis*2]=_lxy.x;labScratch[vis*2+1]=_lxy.y;sx+=_lxy.x;sy+=_lxy.y;vis++;}
+ c.vis=vis;
+ if(cOn&&Math.abs(cx)<.9&&Math.abs(cy)<.9){c.lx=cx;c.ly=cy;c.vis=Math.max(vis,1);return true;}
+ if(!vis)return false;
+ const tx=cOn?cx:sx/vis,ty=cOn?cy:sy/vis;let bd=Infinity;
+ for(let j=0;j<vis;j++){const d=(labScratch[j*2]-tx)**2+(labScratch[j*2+1]-ty)**2;if(d<bd){bd=d;c.lx=labScratch[j*2];c.ly=labScratch[j*2+1];}}
+ c.lx=Math.max(-.92,Math.min(.92,c.lx));c.ly=Math.max(-.92,Math.min(.92,c.ly));return true;}
+function placeLabels(now,all,lit){const r=frameRect,obs=labelObstacles(now);_labOrder.length=0;_labBoxes.length=0;
+ for(let ci=0;ci<cons.length;ci++){const c=cons[ci];c.want=false;if((all||ci===lit)&&anchorCon(c))_labOrder.push(ci);}
+ _labOrder.sort((a,b)=>(b===lit)-(a===lit)||cons[b].vis-cons[a].vis);
+ let n=0;for(const ci of _labOrder){if(n>=LAB_MAX&&ci!==lit)break;const c=cons[ci],hw=c.lw/2;
+  let px=r.left+(c.lx+1)/2*r.width;px=Math.max(r.left+hw+4,Math.min(r.right-hw-4,px));const py0=r.top+(1-c.ly)/2*r.height;
+  for(const dy of [0,14,-14,28])if(tryLabel(c,px,py0+dy,hw,r,obs)){n++;break;}
+  /* the anchor is covered (e.g. by the route panel): try just below each of the figure's other stars in view */
+  if(!c.want)for(let k=c.start;k<c.start+c.count;k++){if(!ndcOf(conArr[k*3],conArr[k*3+1],conArr[k*3+2],_lxy)||Math.abs(_lxy.x)>.95||Math.abs(_lxy.y)>.95)continue;
+   if(tryLabel(c,Math.max(r.left+hw+4,Math.min(r.right-hw-4,r.left+(_lxy.x+1)/2*r.width)),r.top+(1-_lxy.y)/2*r.height+12,hw,r,obs)){n++;break;}}}}
+function tryLabel(c,px,py,hw,r,obs){py=Math.max(r.top+LAB_H,Math.min(r.bottom-LAB_H,py));const x0=px-hw,y0=py-LAB_H/2,x1=px+hw,y1=py+LAB_H/2;
+ if(overlapArea(x0,y0,x1,y1,obs,3)>0||overlapArea(x0,y0,x1,y1,_labBoxes,2)>0)return false;
+ _labBoxes.push({left:x0,top:y0,right:x1,bottom:y1});c.want=true;c.el.style.transform=`translate(${Math.round(px)}px,${Math.round(py)}px) translate(-50%,-50%)`;return true;}
 S.hooks.push(function(t,s,info){
  syncSky();if(skyObj)holder.quaternion.copy(skyObj.quaternion).multiply(skyRot);holder.updateMatrixWorld(true);S.camera.updateMatrixWorld();
  const ov=!!info?.isOverview,fov=S.camera.fov||43,U=objMat.uniforms;
  U.fovScale.value=Math.max(.8,Math.min(2,43/fov));U.time.value=t;U.motion.value=reduced?0:1;U.ratio.value=S.renderer.getPixelRatio();
  const want=ov||fov<36?1:0;U.extra.value+=(want-U.extra.value)*.08;if(Math.abs(want-U.extra.value)<.01)U.extra.value=want;
  mwMat.uniforms.strength.value=ov?.26:.34;
- /* constellations */
- const conWant=conMode===true||(conMode===null&&ov)?1:0;conFade+=(conWant-conFade)*.1;if(Math.abs(conWant-conFade)<.01)conFade=conWant;
- conLines.visible=conFade>0;conMat.opacity=conFade*.42;
- if(conFade>.5)frameRect=S.canvas.getBoundingClientRect();
- for(const c of cons){const show=conFade>.5&&(c.world.copy(c.cen).applyMatrix4(holder.matrixWorld),place(c.el,c.world,0));if(show!==c.shown){c.shown=show;c.el.hidden=!show;}}
- /* focus */
- const now=performance.now();
- if(focusIdx>=0&&now<focusUntil){ring.visible=true;const o=objects[focusIdx];ringGeo.attributes.position.array[0]=o.local.x;ringGeo.attributes.position.array[1]=o.local.y;ringGeo.attributes.position.array[2]=o.local.z;ringGeo.attributes.position.needsUpdate=true;
-  const pulse=reduced?1:1+.18*Math.sin(t*.008);ringMat.size=Math.max(46,o.size*U.fovScale.value*1.9)*pulse*U.ratio.value;ringMat.opacity=Math.min(1,(focusUntil-now)/600);
-  _w.copy(o.local).applyMatrix4(holder.matrixWorld);const onScreen=screenOf(focusIdx,_s)&&_s.x>.03&&_s.x<.97&&_s.y>.03&&_s.y<.97;
+ /* constellations: faint in flight, brighter when zoomed in / on the map / forced on; names only then */
+ const now=performance.now(),near=conMode===true||ov||fov<36,conWant=conMode===false?0:conMode===true||ov?1:fov<36?.62:.26;
+ conFade+=(conWant-conFade)*.08;if(Math.abs(conWant-conFade)<.005)conFade=conWant;
+ const labWant=conMode!==false&&near?1:0;labFade+=(labWant-labFade)*.1;if(Math.abs(labWant-labFade)<.01)labFade=labWant;
+ conLines.visible=nodes.visible=conFade>.004;conMat.opacity=conFade*.4;nodeMat.opacity=Math.min(1,conFade*.9);nodeMat.size=(ov?5:4.5)*U.ratio.value;
+ const hlOn=conHl>=0&&now<conHlUntil;
+ if(hlOn){const k=Math.min(1,(conHlUntil-now)/700);hlLines.visible=true;hlMat.opacity=k*(reduced?.75:.6+.2*Math.sin(t*.005));}else if(hlLines.visible){hlLines.visible=false;conHl=-1;}
+ if(labFade>.5||hlOn){frameRect=S.canvas.getBoundingClientRect();placeLabels(now,labFade>.5,hlOn?conHl:-1);}
+ for(let ci=0;ci<cons.length;ci++){const c=cons[ci],show=(labFade>.5||(hlOn&&ci===conHl))&&c.want;if(show!==c.shown){c.shown=show;c.el.hidden=!show;}
+  const lit=hlOn&&ci===conHl;if(c.lit!==lit){c.lit=lit;c.el.classList.toggle('lit',lit);}}
+ /* focus (an object, or a constellation while it is lit from focusConstellation) */
+ const fCon=conPoint&&hlOn&&focusIdx<0;
+ if((focusIdx>=0&&now<focusUntil)||fCon){let loc;
+  if(fCon){ring.visible=false;loc=cons[conHl].cen;}
+  else{ring.visible=true;const o=objects[focusIdx];loc=o.local;ringGeo.attributes.position.array[0]=o.local.x;ringGeo.attributes.position.array[1]=o.local.y;ringGeo.attributes.position.array[2]=o.local.z;ringGeo.attributes.position.needsUpdate=true;
+   const pulse=reduced?1:1+.18*Math.sin(t*.008);ringMat.size=Math.max(46,o.size*U.fovScale.value*1.9)*pulse*U.ratio.value;ringMat.opacity=Math.min(1,(focusUntil-now)/600);}
+  _w.copy(loc).applyMatrix4(holder.matrixWorld);const onScreen=screenLocal(loc,_s)&&_s.x>.03&&_s.x<.97&&_s.y>.03&&_s.y<.97;
   if(onScreen)pointer.hidden=true;else{_q.copy(_w).applyMatrix4(S.camera.matrixWorldInverse);let ax=_q.x,ay=-_q.y;if(_q.z>0&&Math.abs(ax)+Math.abs(ay)<1e-3)ax=1;const ang=Math.atan2(ay,ax),r=S.canvas.getBoundingClientRect(),hw=Math.max(10,r.width/2-pointerW/2-10),hh=Math.max(10,r.height/2-pointerH/2-10),k=Math.min(hw/Math.max(1e-6,Math.abs(Math.cos(ang))),hh/Math.max(1e-6,Math.abs(Math.sin(ang))));
    /* slide inward along the arrow's direction until the pill no longer covers HUD buttons, panels, planet labels or a speech bubble */
    const ox=r.left+r.width/2,oy=r.top+r.height/2,ca=Math.cos(ang),sa=Math.sin(ang),obs=pointerObstacles(now);let px=ox+ca*k,py=oy+sa*k,best=Infinity;
@@ -242,17 +360,22 @@ S.hooks.push(function(t,s,info){
    for(let f=1;f>.15;f-=.05)for(const t of [0,-36,36,-72,72,-120,120,-170,170]){const qx=Math.max(xl,Math.min(xr,ox+ca*k*f-sa*t)),qy=Math.max(yt,Math.min(yb,oy+sa*k*f+ca*t)),a=overlapArea(qx-pointerW/2,qy-pointerH/2,qx+pointerW/2,qy+pointerH/2,obs,4);
     const sc=a*100+Math.hypot(qx-ox-ca*k,qy-oy-sa*k);if(sc<best){best=sc;px=qx;py=qy;}}
    pointer.style.transform=`translate(${Math.round(px)}px,${Math.round(py)}px) translate(-50%,-50%)`;pArrow.style.transform=`rotate(${ang}rad)`;pointer.hidden=false;}}
- else if(focusIdx>=0){focusIdx=-1;U.hi.value=-1;ring.visible=false;pointer.hidden=true;}
+ else if(focusIdx>=0||conPoint){focusIdx=-1;conPoint=false;U.hi.value=-1;ring.visible=false;pointer.hidden=true;}
 });
 
 /* ---------- Public API ---------- */
+function findCon(id){const k=String(id==null?'':id).replace(/^const-/,'').toLowerCase();return cons.findIndex(c=>c.id.toLowerCase()===k);}
 function find(id){if(id==null)return -1;const i=byId.get(String(id).toLowerCase().replace(/^(deepsky|star):/,''));return i==null?-1:i;}
 window.DeepSky={objects,
- focus(id){const i=find(id);if(i<0)return false;focusIdx=i;focusUntil=performance.now()+6000;objMat.uniforms.hi.value=i;pText.textContent=`${objects[i].emoji} ${objects[i].nameKo} 여기 있어요`;const was=pointer.hidden;pointer.hidden=false;pointerW=pointer.offsetWidth||180;pointerH=pointer.offsetHeight||34;pointer.hidden=was;return true;},
+ focus(id){const i=find(id);if(i<0)return false;conPoint=false;focusIdx=i;focusUntil=performance.now()+6000;objMat.uniforms.hi.value=i;pText.textContent=`${objects[i].emoji} ${objects[i].nameKo} 여기 있어요`;const was=pointer.hidden;pointer.hidden=false;pointerW=pointer.offsetWidth||180;pointerH=pointer.offsetHeight||34;pointer.hidden=was;return true;},
  open(id){const i=find(id);if(i<0)return false;showCard(i);return true;},
  /* true if a tap at client (x,y) would open a fact card (lets spacefx skip e.g. a new-year burst there) */
- hitTest(x,y,touch){return pick(x,y,touch!==false)>=0;},
+ hitTest(x,y,touch){return !!pickAny(x,y,touch!==false);},
  setConstellations(v){conMode=v===true?true:v===false?false:null;},
+ constellations:cons.map(c=>({id:c.id,nameKo:c.nameKo})),
+ focusConstellation(id){const ci=findCon(id);if(ci<0)return false;focusIdx=-1;objMat.uniforms.hi.value=-1;conHl=ci;conHlUntil=performance.now()+6000;hlGeo.setDrawRange(cons[ci].start,cons[ci].count);conPoint=true;
+  pText.textContent=`⭐ ${cons[ci].nameKo} 여기 있어요`;const was=pointer.hidden;pointer.hidden=false;pointerW=pointer.offsetWidth||180;pointerH=pointer.offsetHeight||34;pointer.hidden=was;return true;},
+ openConstellation(id){const ci=findCon(id);if(ci<0)return false;showStory(ci);return true;},
  get typeNames(){return Object.fromEntries(Object.entries(TYPE).map(([k,v])=>[k,v[0]]));},
  formatLy:fmtLy};
 })();

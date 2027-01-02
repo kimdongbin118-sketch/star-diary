@@ -151,10 +151,10 @@ function buildDuder(){const g=new T.Group(),rig=new T.Group();rig.userData.rig=t
 
 /* 솜빛이들 — faceless motes of light, seeds blown off a "star dandelion". They drift around the ship and gather into a heart.
  * The leader is a round dandelion puff (no face). Only the puff is tappable (small hit ball), so taps on 모모, the ship and 토리 still reach them. */
-const TW_N=14;
+const TW_N=10; // calm screen: fewer, softer light seeds
 const noPick=()=>{};
 function buildTwinkle(){const g=new T.Group(),stars=[];const cols=['#fff4c2','#ffe0ef','#d8f4ff','#f3ffd6','#efe4ff'],core=sph(.045,8,6);
- for(let i=0;i<TW_N;i++){const s=new T.Group();const c=cols[i%cols.length];const sp=new T.Sprite(new T.SpriteMaterial({map:glowTex,color:c,transparent:true,opacity:.85,depthWrite:false,blending:T.AdditiveBlending}));sp.scale.setScalar(.42);sp.raycast=noPick;s.add(sp);
+ for(let i=0;i<TW_N;i++){const s=new T.Group();const c=cols[i%cols.length];const sp=new T.Sprite(new T.SpriteMaterial({map:glowTex,color:c,transparent:true,opacity:.85,depthWrite:false,blending:T.AdditiveBlending}));sp.scale.setScalar(.34);sp.raycast=noPick;s.add(sp);
   const m=new T.Mesh(core,toon(c,{emissive:c,emissiveIntensity:.7}));m.raycast=noPick;s.add(m);s.userData={a:i/TW_N*TAU,r:rand(1.6,2.6),sp:rand(.0006,.0012)*(i%2?1:-1),ph:Math.random()*9,sprite:sp,mesh:m};g.add(s);stars.push(s);}
  const lead=new T.Group();g.add(lead);const puff=new T.Group();lead.add(puff);
  const cream=toon('#fff8e6',{emissive:'#ffe9a8',emissiveIntensity:.35}),fluff=toon('#ffffff',{emissive:'#fff3c4',emissiveIntensity:.5}),stem=toon('#a8e6c0');
@@ -192,7 +192,7 @@ const DEF={
   bye:'다음 별로 장사하러 가요! 또 들를게요~',
   lines:k=>{const L=['반짝이는 물건 구경하고 가요~ 별가루만 있으면 돼요!','이 행성 집, 지난번 이사 때 새로 구했어요. 고리가 마음에 쏙 들어서요!','소라게는 몸이 자라면 더 큰 집으로 이사해요. 저도 언젠가 목성만 한 집을…? 헤헤, 농담이에요.','별 사이 장터를 돌다 보면 별의별 손님을 다 만나요. 오늘은 당신이 제일 반짝여요!','파라솔은 햇빛 가리개예요. 우주 햇살은 꽤 눈부시거든요~'];
    if(k.night)L.push('쉿, 밤 장사는 조용조용… 그래도 구경은 언제든 환영이에요.');if(vs.owned.length)L.push('제가 판 물건, 잘 쓰고 계시죠? 뿌듯해요~');if(k.h>=5)L.push('단골손님한테만 하는 말인데요… 다음엔 더 반짝이는 걸 구해 올게요!');
-   const left=SHOP.filter(s=>!vs.owned.includes(s.id));if(left.length&&F.dust<Math.min(...left.map(s=>s.cost)))L.push('별가루가 모자라면 떠다니는 별사탕(+1)이나 별똥별(+3)을 눌러 봐요. 금방 모여요!');return L;},
+   const left=SHOP.filter(s=>!vs.owned.includes(s.id));if(left.length&&F.dust<Math.min(...left.map(s=>s.cost)))L.push('별가루가 모자라면 가끔 콩알호 곁에 오는 별사탕(+1)이나 별똥별(+3)을 눌러 봐요. 금방 모여요!');return L;},
   action:{label:'🧺 가게 구경하기',fn:()=>F.openSection('v-shop')}},
  boreum:{name:'보름',kind:'초승달 배를 타고 오는 옥토끼 · 콩이의 이모',emoji:'🌕',color:'#e9d77a',md:'01-15',why:'정월 대보름에서 따온 날',build:buildBoreum,stay:[80000,120000],
   first:'반가워요. 달에서 온 옥토끼 보름이에요. 우리 조카 콩이랑 친하게 지내 줘서 고마워요.',
@@ -297,7 +297,7 @@ function twinklePos(b,t,center,hw,e){camR.set(1,0,0).applyQuaternion(camera.quat
   if(hw>0){const th=i/TW_N*TAU,hx=16*Math.pow(Math.sin(th),3),hy=13*Math.cos(th)-5*Math.cos(2*th)-2*Math.cos(3*th)-Math.cos(4*th),k=.085;
    from.copy(center).addScaledVector(camR,hx*k).addScaledVector(camU,hy*k+.5);tmp.lerp(from,hw);}
   if(e<1){from.set(center.x+Math.cos(d.a)*14,center.y+9+d.r,center.z-8);tmp.lerp(from,1-e);}
-  s.position.copy(tmp);d.sprite.material.opacity=(.55+.35*Math.sin(t*.006+d.ph))*Math.min(1,e*1.5);});
+  s.position.copy(tmp);d.sprite.material.opacity=(.42+.2*Math.sin(t*.004+d.ph))*Math.min(1,e*1.5);});
  b.lead.position.set(center.x+Math.sin(t*.0009)*.8*A,center.y+1.6+Math.sin(t*.002)*.15*A,center.z+.8);if(e<1)b.lead.position.lerp(from.set(center.x,center.y+10,center.z-8),1-e);
  b.lead.lookAt(camera.position);b.lm.rotation.z=Math.sin(t*.003)*.2*A;}
 

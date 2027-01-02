@@ -1,7 +1,12 @@
 /* 관측 도감 (v4). CONTRACT — other modules call only these:
    Codex.discover({cat,id,name,emoji?,fact?,source?,detail?}) -> true if newly recorded (also shows a small toast once)
    Codex.has(cat,id) -> bool ; Codex.list(cat?) -> entries ; Codex.open(cat?) opens the 도감 UI ; Codex.onChange(fn)
-   cat ∈ 'planet','moon','smallbody','exoplanet','deepsky','star','event','friend'
+   cat ∈ 'planet','moon','smallbody','exoplanet','deepsky','star','event','friend','lore'
+   lore (📜 이야기 tab, data = window.SPACE_LORE): 'const-<constellation id>' (recorded from the sky story card),
+   'legend-<legend id>' (unlocked by Codex.lore.touch(linkTo), by visiting a linked destination, on real dates such as 칠석,
+   or one per new day of play). Trivia (깨알 상식) is not an entry: 2 + days played + diary entries of them are open.
+   Codex.lore = { constellations, legends, legendsFor(linkId) -> legends linked to it, touch(linkId) -> newly unlocked legends
+                  (quiet: the caller says so), tip() -> today's 깨알 상식 or null, randomTrivia(exceptId) }
    Save key: star-diary-codex-v1 (QA: star-diary-codex-v1-qa). Entries store only short strings; all rendering uses textContent.
    Extra (UI only): Codex.close(), Codex.isOpen(). Save also keeps `seen` (last time the book was opened) for the new-badge.
    ID conventions shown in the book: planet = destination ids (moon too), moon = SOLAR_DATA.moons keys, smallbody = SMALL_BODIES ids,
@@ -10,11 +15,23 @@
    event = 'shower-<ID>' (+ any other event id, shown once recorded), friend = Friends.cast ids + Visitors ids. */
 (function(){
 const CKEY=KEY.includes('qa')?'star-diary-codex-v1-qa':'star-diary-codex-v1';
-const CATS=['planet','moon','smallbody','exoplanet','deepsky','star','event','friend'];
+const CATS=['planet','moon','smallbody','exoplanet','deepsky','star','event','friend','lore'];
+const LORE=window.SPACE_LORE&&typeof window.SPACE_LORE==='object'?window.SPACE_LORE:{};
+const okStr=v=>typeof v==='string'&&v.length>0;
+const LCONS=Array.isArray(LORE.constellations)?LORE.constellations.filter(c=>c&&okStr(c.id)&&okStr(c.nameKo)):[];
+const LLEG=Array.isArray(LORE.legends)?LORE.legends.filter(l=>l&&okStr(l.id)&&okStr(l.titleKo)&&okStr(l.textKo)):[];
+const LTRIV=Array.isArray(LORE.trivia)?LORE.trivia.filter(t=>t&&okStr(t.id)&&okStr(t.textKo)):[];
+function fnv(s){let h=2166136261;s=String(s);for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
+/* trivia opens in a fixed shuffled order, so the first days mix topics */
+const TORDER=LTRIV.slice().sort((a,b)=>fnv('tv'+a.id)-fnv('tv'+b.id));
+const ymdOk=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s);
+function cleanLore(r){const o={days:0,lastDay:'',tipDay:'',tipOf:'',tip:'',arr:-1};if(!r||typeof r!=='object')return o;
+ if(Number.isInteger(r.days)&&r.days>=0&&r.days<1e6)o.days=r.days;for(const k of ['lastDay','tipDay','tipOf'])if(ymdOk(r[k]))o[k]=r[k];
+ if(typeof r.tip==='string'&&LTRIV.some(t=>t.id===r.tip))o.tip=r.tip;if(Number.isInteger(r.arr)&&r.arr>=-1&&r.arr<1e6)o.arr=r.arr;return o;}
 const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';
 const okT=t=>Number.isFinite(t)&&t>0&&t<8e15;
-function clean(raw){const out={version:1,entries:{},seen:0};if(!raw||typeof raw!=='object'||!raw.entries||typeof raw.entries!=='object')return out;
- if(okT(raw.seen))out.seen=raw.seen;
+function clean(raw){const out={version:1,entries:{},seen:0,lore:cleanLore(null)};if(!raw||typeof raw!=='object'||!raw.entries||typeof raw.entries!=='object')return out;
+ if(okT(raw.seen))out.seen=raw.seen;out.lore=cleanLore(raw.lore);
  for(const [k,e] of Object.entries(raw.entries).slice(0,2000)){if(!e||typeof e!=='object'||!CATS.includes(e.cat))continue;const id=str(e.id,60);if(!id||k!==e.cat+':'+id)continue;
   out.entries[k]={cat:e.cat,id,name:str(e.name,60)||id,emoji:str(e.emoji,8),fact:str(e.fact,400),source:str(e.source,120),detail:str(e.detail,600),at:okT(e.at)?e.at:Date.now()};}
  return out;}
@@ -44,7 +61,8 @@ const TABS=[
  {key:'deepsky',cats:['deepsky'],emoji:'🌌',label:'성운·은하'},
  {key:'star',cats:['star'],emoji:'⭐',label:'별'},
  {key:'event',cats:['event'],emoji:'🌠',label:'하늘 이벤트'},
- {key:'friend',cats:['friend'],emoji:'🌟',label:'친구들'}];
+ {key:'friend',cats:['friend'],emoji:'🌟',label:'친구들'},
+ {key:'lore',cats:['lore'],emoji:'📜',label:'이야기'}];
 const tabOf=cat=>TABS.find(t=>t.cats.includes(cat))||TABS[0];
 const STAR_DEST=['alpha','sirius','vega'];
 const TRANSITING_RV=['HD 209458 b','55 Cnc e'];// found by radial velocity but also seen transiting: true radius and mass
@@ -56,7 +74,16 @@ const SB_KIND={asteroid:['소행성','🪨'],dwarf:['왜행성','⚪'],kbo:['카
 const FRIEND_EMOJI={momo:'🧑‍🚀',tori:'🤖',pengpeng:'🐧',gureum:'🐋',mallang:'🫧',kongi:'🐰'};
 const SPEC_COLOR={O:'#b5ccff',B:'#c4d6ff',A:'#e8eeff',F:'#fff7e6',G:'#ffeaa8',K:'#ffcf96',M:'#ffab86',D:'#e8eeff'};
 const num=n=>Number(n).toLocaleString('ko-KR');
-const SRC={planet:'NASA/JPL · NASA NSSDC',moon:'NASA/JPL · NASA NSSDC',smallbody:'JPL Small-Body Database',exoplanet:'NASA Exoplanet Archive',deepsky:'Wikipedia (CC BY-SA 4.0) · 메시에 목록',star:'HYG Database v4.1 · Wikipedia',event:'IMO 유성우 달력 · NASA GSFC',friend:'콩알호 친구 수첩 (이야기 속 친구)'};
+const SRC={planet:'NASA/JPL · NASA NSSDC',moon:'NASA/JPL · NASA NSSDC',smallbody:'JPL Small-Body Database',exoplanet:'NASA Exoplanet Archive',deepsky:'Wikipedia (CC BY-SA 4.0) · 메시에 목록',star:'HYG Database v4.1 · Wikipedia',event:'IMO 유성우 달력 · NASA GSFC',friend:'콩알호 친구 수첩 (이야기 속 친구)',lore:'별 사이의 일기 이야기 수첩 · 신화는 공공 영역 (assets/SOURCES-lore.md)'};
+const SEASON={봄:['🌸','#ffd3e4'],여름:['🌻','#fff0a8'],가을:['🍁','#ffd2ad'],겨울:['❄️','#d4e6ff']};
+const seasonOf=s=>{s=String(s||'');for(const k of Object.keys(SEASON))if(s.startsWith(k))return SEASON[k];return['⭐','#e6ddff'];};
+const LINK_NAME={Moon:'달',Sun:'해',Venus:'금성',MilkyWay:'은하수',M45:'플레이아데스성단 (M45)'};
+const DEST_LINK={moon:'Moon',venus:'Venus',mercury:'Sun'};// visiting these destinations opens the legends linked to them
+const conName=id=>((LCONS.find(c=>c.id===id)||{}).nameKo||'').replace(/\s*\(.*?\)\s*/g,'');
+function legendHint(l){const t=l.linkTo,cn=conName(t);
+ if(l.id==='chilseok')return '음력 7월 7일 칠석 무렵에 찾아와요 (아니면 어느 날 문득)';
+ const how=cn?`하늘에서 ${cn}를 눌러 도감에 기록해 보세요`:t==='Moon'?'달에 다녀오면 들을 수 있어요':t==='Venus'?'금성에 다녀오면 들을 수 있어요':t==='Sun'?'해와 가장 가까운 수성에 다녀오면 들을 수 있어요':t==='M45'?'하늘에서 플레이아데스(M45)를 눌러 보세요':t==='MilkyWay'?'백조자리나 은하수 한가운데(궁수자리 A*)를 눌러 보세요':'우주 어딘가에서 기다리고 있어요';
+ return how+' · 날마다 한 편씩 저절로 찾아오기도 해요';}
 let CAT=null;
 function safe(fn){try{return fn()||[];}catch(e){console.warn('codex catalogue',e);return [];}}
 function buildCatalogue(){const T={};for(const t of TABS)T[t.key]=[];
@@ -93,6 +120,8 @@ function buildCatalogue(){const T={};for(const t of TABS)T[t.key]=[];
  for(const [id,c] of cast)add('friend',{cat:'friend',id,name:c.name,emoji:FRIEND_EMOJI[id]||'🌟',color:c.color,sub:c.kind,fact:`${c.kind} ${c.name}${/[가-힣]/.test(c.name)&&((c.name.charCodeAt(c.name.length-1)-0xac00)%28)?'이에요':'예요'}. 사는 곳: ${c.home}`,hint:'언젠가 콩알호에 놀러 올 거예요'});
  const vis=safe(()=>window.Visitors&&(Array.isArray(Visitors.cast)?Visitors.cast:(typeof Visitors.list==='function'?Visitors.list():[])));
  for(const v of vis){if(!v||!v.id||T.friend.some(f=>f.id===v.id))continue;add('friend',{cat:'friend',id:String(v.id),name:String(v.name||v.id),emoji:'💫',color:'#ffe3f1',sub:String(v.kind||'손님'),fact:'',hint:'가끔 찾아오는 손님이에요'});}
+ for(const c of LCONS){const se=seasonOf(c.season);add('lore',{cat:'lore',id:'const-'+c.id,group:'const',lore:c,name:c.nameKo,emoji:se[0],color:se[1],sub:[c.nameLatin,c.season].filter(okStr).join(' · '),fact:str(c.myth,1200),hint:`하늘에서 ${c.nameKo}의 별자리 선을 눌러 보세요${okStr(c.findKo)?' · '+c.findKo:''}`});}
+ for(const l of LLEG)add('lore',{cat:'lore',id:'legend-'+l.id,group:'legend',legend:l,name:l.titleKo,emoji:'📜',color:'#ffe9c2',sub:str(l.region,60),fact:str(l.textKo,1500),hint:legendHint(l)});
  return T;}
 function catalogue(){if(!CAT){CAT=buildCatalogue();}return CAT;}
 const tileHas=o=>o.keys.some(k=>data.entries[k]);
@@ -106,13 +135,44 @@ function tabTiles(tab){const base=catalogue()[tab.key];const known=new Set(base.
 // older v4 builds filed stars/comets/exoplanet systems under 'planet:<id>': move them (once) to their real category, nothing is lost
 function migrate(){let ch=false;for(const [k,e] of Object.entries(data.entries)){if(e.cat!=='planet')continue;const cat=placeCatOf(e.id);if(cat==='planet')continue;
   const nk=cat+':'+e.id;if(!data.entries[nk])data.entries[nk]={...e,cat};delete data.entries[k];ch=true;}if(ch)saveOnly();}
-function sync(quiet){migrate();let n=0;const go=e=>{if(record(e,quiet))n++;};
+function sync(quiet){migrate();loreDaily();let n=0;const go=e=>{if(record(e,quiet))n++;};
  try{const done=[...(state.history||[])];const c=state.current;if(c&&!c.demo&&c.arrivesAt<=Date.now())done.push(c);
   for(const v of done){if(!v||v.demo||!v.destination)continue;const d=v.destination;if(!d.id)continue;const cat=placeCatOf(d.id);
-   go({cat,id:d.id,name:d.name,emoji:cat==='star'?'⭐':cat==='exoplanet'?'✨':cat==='smallbody'?(d.id==='halley'||d.id==='chury'?'☄️':'⚪'):(PLANET_EMOJI[d.id]||'🪐')});}}catch(e){}
+   go({cat,id:d.id,name:d.name,emoji:cat==='star'?'⭐':cat==='exoplanet'?'✨':cat==='smallbody'?(d.id==='halley'||d.id==='chury'?'☄️':'⚪'):(PLANET_EMOJI[d.id]||'🪐')});
+   if(DEST_LINK[d.id])touch(DEST_LINK[d.id]);}
+  loreArrivals(done.filter(v=>v&&!v.demo&&v.destination).length);}catch(e){}
  try{const met=window.Friends&&Friends.save&&Friends.save.met,cast=window.Friends&&Friends.cast;if(met&&cast)for(const id of Object.keys(met))if(cast[id])go({cat:'friend',id,name:cast[id].name,emoji:FRIEND_EMOJI[id]||'🌟'});}catch(e){}
  try{if(window.Visitors&&typeof Visitors.list==='function')for(const v of Visitors.list())if(v&&v.met&&v.id)go({cat:'friend',id:String(v.id),name:String(v.name||v.id),emoji:'💫'});}catch(e){}
  return n;}
+
+/* ---------- 📜 이야기: legends, daily unlocks, 깨알 상식 ---------- */
+function todayYmd(){try{if(window.SKY_CALENDAR&&typeof SKY_CALENDAR.kstYmd==='function'){const k=SKY_CALENDAR.kstYmd(Date.now());if(ymdOk(k))return k;}}catch(e){}
+ const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+const ymdNum=s=>{const p=s.split('-').map(Number);return Math.round(Date.UTC(p[0],p[1]-1,p[2])/864e5);};
+function unlockLegend(id){const l=LLEG.find(x=>x.id===id);if(!l)return false;return record({cat:'lore',id:'legend-'+l.id,name:l.titleKo,emoji:'📜',fact:str(l.textKo,400),source:SRC.lore},true,true);}
+// opens every legend linked to linkId (a constellation id, 'M45', 'MilkyWay', 'Moon', ...); returns the newly opened ones
+function touch(link){link=String(link||'');const got=[];if(!link)return got;for(const l of LLEG)if(l.linkTo===link&&unlockLegend(l.id))got.push(l);return got;}
+// real dates (KST): 칠석 = lunar 7/7 = 추석(lunar 8/15) − 38 days (±1 for the month length), plus 추석·설날
+function dateLegends(day){const out=[];let hol=[];try{hol=SKY_CALENDAR.seasonal.lunarHolidays||[];}catch(e){}const n=ymdNum(day);let label='';
+ for(const h of hol){if(!h)continue;if(ymdOk(h.chuseok)){const k=n-ymdNum(h.chuseok);if(k>=-39&&k<=-37){out.push('chilseok','gyeonu-jiknyeo','tanabata');label='🎋 칠석 무렵이에요';}if(k===0){out.push('moon-rabbit');label='🌕 추석이에요';}}
+  if(ymdOk(h.seollal)&&n===ymdNum(h.seollal)){out.push('sun-moon-siblings');label='🧧 설날이에요';}}
+ return{ids:out.filter(id=>LLEG.some(l=>l.id===id)),label};}
+function loreDaily(){if(!LLEG.length&&!LTRIV.length)return;const day=todayYmd();if(data.lore.lastDay===day)return;
+ data.lore.lastDay=day;data.lore.days++;saveOnly();
+ const dl=dateLegends(day),fresh=[];for(const id of dl.ids)if(unlockLegend(id))fresh.push(id);
+ if(fresh.length){const l=LLEG.find(x=>x.id===fresh[0]);setTimeout(()=>{try{toast(`${dl.label} · 📜 '${l.titleKo}' 이야기가 도감에 찾아왔어요`,{key:'lore-day'});}catch(e){}},2500);}
+ else{const next=LLEG.find(l=>!data.entries['lore:legend-'+l.id]);if(next)unlockLegend(next.id);}}// one quiet legend per new day of play (the 📖 dot shows it)
+function diaryCount(){try{let n=0;for(const v of state.history||[])n+=(v.entries||[]).length;const c=state.current;if(c&&!c.completed)n+=(c.entries||[]).length;return n;}catch(e){return 0;}}
+function triviaOpen(){return TORDER.slice(0,Math.min(TORDER.length,2+data.lore.days+diaryCount()));}
+// today's tip = the newest opened trivia, fixed for the day once picked
+function tip(){const open=triviaOpen();if(!open.length)return null;const day=todayYmd();
+ if(data.lore.tipOf!==day||!open.some(t=>t.id===data.lore.tip)){data.lore.tipOf=day;data.lore.tip=open[open.length-1].id;saveOnly();}
+ return open.find(t=>t.id===data.lore.tip)||null;}
+function randomTrivia(except){const open=triviaOpen();if(!open.length)return null;if(open.length===1)return open[0];let t;do{t=open[Math.floor(Math.random()*open.length)];}while(t.id===except);return t;}
+// at most one 오늘의 깨알 상식 a day: on a new arrival (toast) or in the open 도감 (a line, no toast)
+function markTipShown(){data.lore.tipDay=todayYmd();saveOnly();}
+function loreArrivals(n){if(data.lore.arr<0||n<data.lore.arr){data.lore.arr=n;saveOnly();return;}if(n===data.lore.arr)return;data.lore.arr=n;saveOnly();
+ if(data.lore.tipDay===todayYmd())return;const t=tip();if(!t)return;markTipShown();setTimeout(()=>{try{toast(`💡 오늘의 깨알 상식 · ${t.textKo}`,{key:'lore-tip'});}catch(e){}},4000);}
 
 /* ---------- UI ---------- */
 const $c=id=>document.getElementById(id);
@@ -134,21 +194,49 @@ function renderHead(){const t=totals();$c('codexProgress').textContent=`${t.have
   const fresh=Object.values(data.entries).some(e=>tb.cats.includes(e.cat)&&e.at>seenAtOpen);
   b.append(el('b',null,tb.emoji),el('span','lbl',tb.label),el('small',null,`${h}/${a}`));if(fresh)b.append(el('i','codex-new-dot'));tabs.append(b);}
  $c('codexBody').setAttribute('aria-labelledby','codexTab-'+curTab);}
-const LEAD={planet:'항해로 찾아간 행성과 달이 여기에 모여요.',smallbody:'소행성·왜행성·혜성 같은 작은 이웃들이에요.',exoplanet:'다른 별을 도는 행성들이에요. 모습은 상상도예요.',deepsky:'멀고 희미한 성운과 은하, 성단이에요.',star:'이름 있는 밝은 별들이에요.',event:'진짜 날짜에 맞춰 찾아오는 하늘 이벤트예요.',friend:'우주에서 만난 친구들과 손님이에요.'};
+const LEAD={planet:'항해로 찾아간 행성과 달이 여기에 모여요.',smallbody:'소행성·왜행성·혜성 같은 작은 이웃들이에요.',exoplanet:'다른 별을 도는 행성들이에요. 모습은 상상도예요.',deepsky:'멀고 희미한 성운과 은하, 성단이에요.',star:'이름 있는 밝은 별들이에요.',event:'진짜 날짜에 맞춰 찾아오는 하늘 이벤트예요.',friend:'우주에서 만난 친구들과 손님이에요.',lore:'하늘에서 별자리 선을 눌러 기록하고, 옛이야기와 깨알 상식을 모아요.'};
+const GROUP={const:'⭐ 별자리',legend:'📜 전설과 옛이야기'};
+let shownTrivia='';
+function renderLoreBox(show){let box=$c('codexLore');if(!box){box=el('div','codex-lore');box.id='codexLore';const g=$c('codexGrid');g.parentNode.insertBefore(box,g);}
+ box.hidden=!show;if(!show)return;box.textContent='';const open=triviaOpen();
+ const head=el('div','codex-lore-head');head.append(el('b',null,'💡 깨알 상식'),el('small',null,`${open.length} / ${LTRIV.length} · 일기를 쓰거나 날마다 하나씩 늘어나요`));box.append(head);
+ let t=open.find(x=>x.id===shownTrivia)||tip();if(!t){box.append(el('p','codex-lore-text','아직 모은 상식이 없어요.'));return;}shownTrivia=t.id;
+ const txt=el('p','codex-lore-text',t.textKo);txt.setAttribute('aria-live','polite');const meta=el('small','codex-lore-src',[t.cat,t.src?'출처: '+t.src:''].filter(okStr).join(' · '));box.append(txt,meta);
+ if(open.length>1){const b=el('button','codex-lore-more','🎲 다른 상식');b.type='button';b.addEventListener('click',()=>{const n=randomTrivia(shownTrivia);if(!n)return;shownTrivia=n.id;txt.textContent=n.textKo;meta.textContent=[n.cat,n.src?'출처: '+n.src:''].filter(okStr).join(' · ');});box.append(b);}}
+function renderTip(){let line=$c('codexTip');if(!line){line=el('button','codex-tip');line.type='button';line.id='codexTip';const st=$c('codexStamps');st.parentNode.insertBefore(line,st.nextSibling);line.addEventListener('click',()=>selectTab('lore',true));}
+ const t=tip();line.hidden=!t;if(!t)return;line.textContent='';line.append(el('b',null,'💡 오늘의 깨알 상식'),el('span',null,t.textKo));line.setAttribute('aria-label','오늘의 깨알 상식: '+t.textKo+' (이야기 탭 열기)');}
 function renderGrid(){const tab=TABS.find(t=>t.key===curTab)||TABS[0];$c('codexLead').textContent=LEAD[tab.key]||'';
- const g=$c('codexGrid');g.textContent='';const frag=document.createDocumentFragment();
- for(const o of tabTiles(tab)){const e=tileEntry(o),li=el('div','codex-cell');li.setAttribute('role','listitem');
+ renderLoreBox(tab.key==='lore');
+ const g=$c('codexGrid');g.textContent='';const frag=document.createDocumentFragment();const tiles=tabTiles(tab);let grp='';
+ for(const o of tiles){if(o.group&&o.group!==grp){grp=o.group;const all=tiles.filter(x=>x.group===grp),h=el('div','codex-group');h.setAttribute('role','listitem');h.append(el('b',null,GROUP[grp]||''),el('small',null,`${all.filter(tileHas).length} / ${all.length}`));frag.append(h);}
+  const e=tileEntry(o),li=el('div','codex-cell');li.setAttribute('role','listitem');
   const b=el('button','codex-tile'+(e?'':' unknown'));b.type='button';
   if(e){b.append(disc(o),el('span','nm',e.name||o.name),el('small',null,fmtDate(e.at)));if(e.at>seenAtOpen){b.classList.add('fresh');b.append(el('i','codex-ribbon','NEW'));}b.setAttribute('aria-label',`${e.name||o.name}, ${fmtDate(e.at)} 기록`);}
   else{b.append(disc({emoji:'?'}),el('span','nm','???'),el('small',null,'아직 몰라요'));b.setAttribute('aria-label','아직 기록하지 않은 칸. 힌트 보기');}
   b.addEventListener('click',()=>{lastTile=b;showDetail(o);});li.append(b);frag.append(li);}
  g.append(frag);}
+function loreTile(id){return(catalogue().lore||[]).find(t=>t.id===id)||null;}
+function loreSec(card,label,text){if(!okStr(text))return;const d=el('div','codex-lore-sec');d.append(el('h4',null,label),el('p',null,text));card.append(d);}
+function loreCard(o,card){const c=o.lore,l=o.legend,go=id=>{const t=loreTile(id);if(t)showDetail(t);};
+ const skyBtn=(label,fn)=>{const f=el('button','codex-find',label);f.type='button';f.addEventListener('click',()=>{close();document.querySelectorAll('dialog[open]').forEach(d=>{try{d.close();}catch{}});try{fn();}catch(err){console.warn(err);}});card.append(f);};
+ if(c){loreSec(card,'🌟 신화',c.myth);loreSec(card,'📜 역사',c.history);loreSec(card,'🏮 동양의 하늘에서는',c.eastern);
+  if(Array.isArray(c.stars))loreSec(card,'✨ 밝은 별',c.stars.filter(okStr).join(' · '));loreSec(card,'🧭 찾는 법',c.findKo);
+  const rel=LLEG.filter(x=>x.linkTo===c.id);if(rel.length){const d=el('div','codex-lore-sec');d.append(el('h4',null,'📖 관련 이야기'));const row=el('div','codex-lore-links');
+   for(const x of rel){if(data.entries['lore:legend-'+x.id]){const b=el('button','codex-lore-link','📜 '+x.titleKo);b.type='button';b.addEventListener('click',()=>go('legend-'+x.id));row.append(b);}else row.append(el('span','codex-lore-link locked','📜 아직 못 들은 이야기'));}
+   d.append(row);card.append(d);}
+  if(window.DeepSky&&typeof DeepSky.focusConstellation==='function')skyBtn('🔭 하늘에서 찾아보기',()=>DeepSky.focusConstellation(c.id));}
+ else if(l){card.append(el('p','codex-fact codex-lore-story',l.textKo));const t=l.linkTo,cn=conName(t);
+  if(cn){const known=!!data.entries['lore:const-'+t],d=el('div','codex-lore-sec');d.append(el('h4',null,'🔗 이어진 별자리'));
+   if(known){const b=el('button','codex-lore-link','⭐ '+cn);b.type='button';b.addEventListener('click',()=>go('const-'+t));d.append(b);}else d.append(el('p',null,`${cn} (하늘에서 눌러 기록하면 자세히 볼 수 있어요)`));card.append(d);
+   if(window.DeepSky&&typeof DeepSky.focusConstellation==='function')skyBtn('🔭 하늘에서 찾아보기',()=>DeepSky.focusConstellation(t));}
+  else if(LINK_NAME[t]){loreSec(card,'🔗 이어진 곳',LINK_NAME[t]);if(t==='M45'&&window.DeepSky&&typeof DeepSky.focus==='function')skyBtn('🔭 하늘에서 찾아보기',()=>DeepSky.focus('M45'));}}}
 function showDetail(o){const e=tileEntry(o),box=$c('codexDetail');box.textContent='';
  const back=el('button','codex-back','← 목록으로');back.type='button';back.addEventListener('click',hideDetail);
- const card=el('div','codex-card'+(e?'':' unknown'));
+ const card=el('div','codex-card'+(e?'':' unknown')+(o.cat==='lore'?' codex-lore-card':''));
  if(!e){card.append(disc({emoji:'?'},true));const h=el('h3',null,'아직 모르는 칸이에요');h.id='codexDName';card.append(h,el('p','codex-hint','💡 '+(o.hint||'우주 어딘가에서 기다리고 있어요')));}
  else{card.append(disc(o,true));const h=el('h3',null,e.name||o.name);h.id='codexDName';card.append(h);
   if(o.sub)card.append(el('p','codex-sub',o.sub));
+  if(o.cat==='lore'){loreCard(o,card);const meta=el('dl','codex-meta');meta.append(el('dt',null,'기록한 날'),el('dd',null,fmtDate(e.at)),el('dt',null,'출처'),el('dd',null,SRC.lore));card.append(meta);box.append(back,card);box.hidden=false;$c('codexBody').hidden=true;box.setAttribute('aria-labelledby','codexDName');box.scrollTop=0;back.focus();return;}
   // exoplanets and meteor showers: the catalogue fact (the shower's parent/rate/peak are already in the sub and extra lines)
   const fact=((o.cat==='exoplanet'||String(o.id).startsWith('shower-'))&&o.fact)?o.fact:(e.fact||o.fact);if(fact)card.append(el('p','codex-fact',fact));
   const extra=e.detail||o.extra;if(extra)card.append(el('p','codex-extra',extra));
@@ -165,6 +253,7 @@ function open(cat){dlg=dlg||$c('codexDialog');if(!dlg)return;sync(true);
  if(typeof cat==='string'&&cat)curTab=tabOf(cat).key;
  seenAtOpen=data.seen;data.seen=Date.now();saveOnly();updateBadge();
  opener=document.activeElement instanceof HTMLElement?document.activeElement:null;
+ renderTip();if(tip())markTipShown();
  selectTab(curTab,false);if(!dlg.open){try{dlg.showModal();}catch{dlg.setAttribute('open','');}}
  const b=$c('codexTab-'+curTab);if(b)b.focus();}
 function close(){dlg=dlg||$c('codexDialog');if(dlg&&dlg.open)dlg.close();}
@@ -191,5 +280,5 @@ function wire(){dlg=$c('codexDialog');const btn=$c('codexBtn');if(!dlg)return;
  updateBadge();}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wire,{once:true});else wire();
 
-window.Codex={CATS,discover,has:(cat,id)=>!!data.entries[cat+':'+id],list:cat=>Object.values(data.entries).filter(e=>!cat||e.cat===cat).sort((a,b)=>a.at-b.at),open,close,isOpen:()=>!!(dlg&&dlg.open),onChange:f=>subs.push(f),get key(){return CKEY;}};
+window.Codex={CATS,discover,lore:{constellations:LCONS,legends:LLEG,legendsFor:id=>LLEG.filter(l=>l.linkTo===String(id)),touch,tip,randomTrivia,isLegendOpen:id=>!!data.entries['lore:legend-'+id]},has:(cat,id)=>!!data.entries[cat+':'+id],list:cat=>Object.values(data.entries).filter(e=>!cat||e.cat===cat).sort((a,b)=>a.at-b.at),open,close,isOpen:()=>!!(dlg&&dlg.open),onChange:f=>subs.push(f),get key(){return CKEY;}};
 })();

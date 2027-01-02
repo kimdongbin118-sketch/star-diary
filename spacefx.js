@@ -4,7 +4,7 @@
      shower's real radiant (RA/Dec -> ecliptic -> same sky rotation scene.js uses for the HYG star field).
    - Special days (calendar.js): 새해 fireworks, 설날/추석 lanterns (+ moon glow), space anniversaries (tiny crossing icon),
      eclipses (planet light dims with ring glow), solstice/equinox/apsides (gentle background tint).
-   - Ambient: drifting dust sparkles, warp streaks on interstellar ('stellar') voyages, polar aurora at Earth/Jupiter/Saturn,
+   - Ambient: a few very faint dust motes (desktop only; off on phones for a calm view), warp streaks on interstellar ('stellar') voyages, polar aurora at Earth/Jupiter/Saturn,
      a rare background comet (tail always points away from the Sun, as real comet tails do).
    Visuals are artistic (연출); facts come from bundled data. All text goes into the DOM via textContent.
    Save: localStorage 'star-diary-fx-v1' (+'-qa'): {version:1,wishes,seen:{eventKey:'YYYY-MM-DD'},nextComet}. Validated on load. */
@@ -135,8 +135,9 @@ function sayToast(s){try{(window.toast||toast)(s);}catch(e){}}
 /* ---------- 1/2. shooting stars ---------- */
 const stars=[];for(let i=0;i<3;i++){const m=makeQuad(1.8),h=additiveSprite(sparkleTex,'#ffffff',0);h.visible=false;root.add(h);stars.push({mesh:m,head:h,active:false,P:new T.Vector3(),D:new T.Vector3(),H:new T.Vector3(),Tl:new T.Vector3(),L:0,t0:0,dur:0,wished:false});}
 let nextStar=0,sessionStart=0;
-function showerRate(){const sh=cal&&cal.showers&&cal.showers[0];return sh?1+Math.min(1,sh.intensity)*4:1;}
-function scheduleStar(t){const base=rand(25000,70000)*(reduced?1.6:1)/showerRate();nextStar=t+base;}
+/* the only shooting-star source on screen (friends.js hands its wish rewards to Friends.wish); a shower day at most doubles the rate and stars stay at least 20 s apart, so the sky stays calm */
+function showerRate(){const sh=cal&&cal.showers&&cal.showers[0];return sh?1+Math.min(1,sh.intensity):1;}
+function scheduleStar(t){const base=rand(25000,70000)*(reduced?1.6:1)/showerRate();nextStar=t+Math.max(20000,base);}
 function spawnStar(t,opts){const st=stars.find(x=>!x.active);if(!st)return false;opts=opts||{};
  const x=rand(-.8,.8),y=rand(-.05,.85);dirFromNdc(st.P,x,y);
  const sh=cal&&cal.showers&&cal.showers[0],useRadiant=opts.radiant!==false&&hasRadiant&&sh&&(opts.radiant===true||Math.random()<.8);
@@ -150,7 +151,7 @@ function updateStars(t){const cp=camera.position,pa=pxAngle()*RS;for(const st of
  let h,tl,alpha;if(reduced){h=st.L*.6;tl=h-st.L*.45;alpha=Math.sin(Math.PI*u);}else{const e=1-Math.pow(1-u,2);h=st.L*e;tl=Math.max(0,h-st.L*.45);alpha=Math.min(1,u*6)*Math.min(1,(1-u)*3);}
  arcDir(st.H,st.P,st.D,h).multiplyScalar(RS).add(cp);arcDir(st.Tl,st.P,st.D,tl).multiplyScalar(RS).add(cp);writeQuad(st.mesh,st.Tl,st.H,pa*.6,pa*2.2);
  st.mesh.material.uniforms.uAlpha.value=alpha*.95;st.head.position.copy(st.H);const sc=pa*(PHONE?26:22)*(reduced?1:.85+.15*Math.sin(t*.03));st.head.scale.set(sc,sc,1);st.head.material.opacity=alpha;}}
-function wish(st,x,y){st.wished=true;save.wishes++;persist();sayToast('소원을 빌었어요 ✨');burst(x,y,{small:true});if(save.wishes===1)setTimeout(()=>discover({cat:'event',id:'first-wish',name:'첫 번째 소원',emoji:'🌠',fact:'별똥별은 우주 먼지가 대기에 부딪혀 타며 빛나는 거예요. 진짜 별이 떨어지는 건 아니에요. (화면 속 별똥별은 연출이에요)',source:'별 사이의 일기'}),3500);}
+function wish(st,x,y){st.wished=true;save.wishes++;persist();let fr=false;try{fr=!!window.Friends?.wish?.(x,y);}catch(e){console.error(e);}if(!fr)sayToast('소원을 빌었어요 ✨');burst(x,y,{small:true});if(save.wishes===1)setTimeout(()=>discover({cat:'event',id:'first-wish',name:'첫 번째 소원',emoji:'🌠',fact:'별똥별은 우주 먼지가 대기에 부딪혀 타며 빛나는 거예요. 진짜 별이 떨어지는 건 아니에요. (화면 속 별똥별은 연출이에요)',source:'별 사이의 일기'}),3500);}
 
 /* ---------- fireworks (one Points, pooled) ---------- */
 const SLOT=PHONE?36:64,SLOTS=3,FN=SLOT*SLOTS;
@@ -238,12 +239,13 @@ function moonInfo(){try{const m=CAL.moonPhase(dateOverride||new Date());return{.
 function moonCaption(where,x,y){const m=moonInfo();if(!m)return;showCap(where==='earth'?`🌍 지구에서 올려다본 오늘의 달: ${m.emoji} ${m.nameKo} · ${m.percent}% 밝아요`:`${m.emoji} 오늘의 달은 ${m.nameKo}${cop(m.nameKo)} · 지구에서 보면 ${m.percent}% 밝아요 (달 나이 ${m.age}일)`,x,y);}
 
 /* ---------- 5. ambient: dust sparkles, warp streaks, aurora, comet ---------- */
-const DN=PHONE?24:40,dPos=new Float32Array(DN*3),dSeed=new Float32Array(DN);for(let i=0;i<DN;i++){dPos.set([rand(-8,8),rand(-5,5),rand(-12,5)],i*3);dSeed[i]=Math.random();}
+/* calm screen: only a few very faint motes on desktop, none on phones */
+const DN=PHONE?1:12,dPos=new Float32Array(DN*3),dSeed=new Float32Array(DN);for(let i=0;i<DN;i++){dPos.set([rand(-8,8),rand(-5,5),rand(-12,5)],i*3);dSeed[i]=Math.random();}
 const dGeo=new T.BufferGeometry();dGeo.setAttribute('position',new T.BufferAttribute(dPos,3));dGeo.setAttribute('seed',new T.BufferAttribute(dSeed,1));
 const dMat=new T.ShaderMaterial({uniforms:{ratio:RATIO,uTime:{value:0},uTw:{value:1}},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
- vertexShader:'attribute float seed;uniform float ratio;uniform float uTime;uniform float uTw;varying float vA;varying vec3 vC;void main(){vec3 p=position+vec3(sin(uTime*.21+seed*6.3)*.5,sin(uTime*.16+seed*3.1)*.35,cos(uTime*.18+seed*5.2)*.5);vec4 mv=modelViewMatrix*vec4(p,1.0);gl_Position=projectionMatrix*mv;float tw=mix(1.0,.35+.65*pow(.5+.5*sin(uTime*1.1+seed*40.0),3.0),uTw);vA=tw*.55;vC=mix(vec3(1.0,.86,.93),vec3(.8,.9,1.0),seed);gl_PointSize=(3.0+seed*3.0)*ratio*(14.0/max(1.0,-mv.z))*(.6+.4*tw);}',
+ vertexShader:'attribute float seed;uniform float ratio;uniform float uTime;uniform float uTw;varying float vA;varying vec3 vC;void main(){vec3 p=position+vec3(sin(uTime*.21+seed*6.3)*.5,sin(uTime*.16+seed*3.1)*.35,cos(uTime*.18+seed*5.2)*.5);vec4 mv=modelViewMatrix*vec4(p,1.0);gl_Position=projectionMatrix*mv;float tw=mix(1.0,.35+.65*pow(.5+.5*sin(uTime*1.1+seed*40.0),3.0),uTw);vA=tw*.2;vC=mix(vec3(1.0,.86,.93),vec3(.8,.9,1.0),seed);gl_PointSize=(2.2+seed*2.0)*ratio*(14.0/max(1.0,-mv.z))*(.6+.4*tw);}',
  fragmentShader:'varying float vA;varying vec3 vC;void main(){vec2 q=gl_PointCoord-.5;float d=length(q);float core=smoothstep(.5,.0,d);float cr=max(smoothstep(.06,.0,abs(q.x))*smoothstep(.5,.0,abs(q.y)),smoothstep(.06,.0,abs(q.y))*smoothstep(.5,.0,abs(q.x)));float a=(core*core*.8+cr*.5)*vA;if(a<.01)discard;gl_FragColor=vec4(vC,a);}'});
-const dust=new T.Points(dGeo,dMat);dust.frustumCulled=false;dust.userData.sfx=true;root.add(dust);
+const dust=new T.Points(dGeo,dMat);dust.frustumCulled=false;dust.userData.sfx=true;dust.visible=!PHONE;root.add(dust);
 const WN=PHONE?18:34,wPos=new Float32Array(WN*6),wEnd=new Float32Array(WN*2);for(let i=0;i<WN;i++){const a=rand(0,Math.PI*2),r=rand(4,15),z=rand(0,140),x=Math.cos(a)*r,y=Math.sin(a)*r*.7;wPos.set([x,y,z,x,y,z],i*6);wEnd[i*2]=0;wEnd[i*2+1]=1;}
 const wGeo=new T.BufferGeometry();wGeo.setAttribute('position',new T.BufferAttribute(wPos,3));wGeo.setAttribute('endp',new T.BufferAttribute(wEnd,1));
 const wMat=new T.ShaderMaterial({uniforms:{uTime:{value:0},uAlpha:{value:0}},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
@@ -339,6 +341,8 @@ window.SpaceFX={
  moon:moonInfo,
  get today(){return cal;},
  get wishes(){return save.wishes;},
+ active:true,
+ get starActive(){return stars.some(x=>x.active);},
  qaStars:QA?()=>stars.filter(x=>x.active).map(x=>toScreen(x.H)):undefined,
  setDate:QA?(ymd)=>{if(ymd!==null&&!(typeof ymd==='string'&&YMD.test(ymd)))return false;dateOverride=ymd;if(ymd)for(const k of Object.keys(save.seen))if(save.seen[k]===ymd)delete save.seen[k];setupDay(nowT||performance.now());return cal&&cal.dateKst;}:undefined
 };

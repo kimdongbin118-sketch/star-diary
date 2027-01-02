@@ -6,7 +6,8 @@
 <link rel="stylesheet" href="friends.css">
 <link rel="stylesheet" href="ships.css">
 <link rel="stylesheet" href="codex.css">
-<link rel="stylesheet" href="deepsky.css"></head>
+<link rel="stylesheet" href="deepsky.css">
+<link rel="stylesheet" href="home.css"></head>
 <body>
 <canvas id="space" aria-label="드래그해서 시점을 돌리는 3D 우주 화면. 항로 탐색 모드에서는 항로 위 우주선을 끌어 이동"></canvas><div class="overlay"></div><div class="scanlines"></div>
 
@@ -47,6 +48,7 @@
  <button id="resetView" title="시점 초기화" aria-label="시점 초기화"><b class="ico">⟲</b><span>시점 초기화</span></button>
  <button id="fullBtn" class="touch-only" title="전체 화면" aria-label="전체 화면"><b class="ico">⛶</b><span>전체 화면</span></button>
  <button id="codexBtn" class="codex-btn" type="button" title="관측 도감" aria-label="관측 도감 열기"><b class="ico">📖</b><span>관측 도감</span><i class="codex-dot" id="codexDot" hidden></i><i class="codex-stamp" id="codexStamp" aria-hidden="true" hidden></i></button>
+ <button id="homeBtn" class="home-btn" type="button" title="우리 집 (H)" aria-label="우리 집 열기"><b class="ico">🏡</b><span>우리 집</span><kbd>H</kbd></button>
  <p>드래그 · 둘러보기 / 휠 · 시야</p>
 </div>
 
@@ -99,5 +101,5 @@
 <div id="toast" role="status"></div><div id="renderError" class="render-error" hidden role="alert">3D 화면을 시작하지 못했어요. WebGL을 지원하는 Edge 또는 Chrome에서 다시 열어 주세요. 기록 메뉴는 계속 사용할 수 있어요.</div>
 <script src="vendor/three.min.js"></script><script src="assets/stars.js"></script><script src="assets/textures.js"></script><script src="assets/earth-texture.js"></script>
 <script src="assets/planet-textures2.js"></script>
-<script src="assets/solar-data.js"></script><script src="assets/smallbodies.js"></script><script src="assets/exoplanets.js"></script><script src="assets/deepsky-data.js"></script><script src="assets/calendar.js"></script><script src="astronomy.js"></script><script src="app.js"></script><script src="codex.js"></script><script src="scene.js"></script><script src="deepsky.js"></script><script src="spacefx.js"></script><script src="friends.js"></script><script src="visitors.js"></script><script src="ships.js"></script><script src="boot.js"></script>
+<script src="assets/solar-data.js"></script><script src="assets/smallbodies.js"></script><script src="assets/exoplanets.js"></script><script src="assets/deepsky-data.js"></script><script src="assets/calendar.js"></script><script src="assets/lore.js"></script><script src="astronomy.js"></script><script src="app.js"></script><script src="codex.js"></script><script src="scene.js"></script><script src="deepsky.js"></script><script src="spacefx.js"></script><script src="friends.js"></script><script src="visitors.js"></script><script src="ships.js"></script><script src="home.js"></script><script src="boot.js"></script>
 </body></html>
